@@ -1,0 +1,249 @@
+# ContextPilot (`ctxp` / `contextpilot`)
+
+Lightweight, scoped, agent-friendly project context generator — reduces AI
+coding token usage by giving Claude Code / Codex / GitHub Copilot /
+Antigravity / Cursor a small, curated context package instead of the whole
+repo.
+
+**Core principle: small context first, full source only when necessary.**
+
+No script-copying, no `scripts/` folder per project — install once, run
+`ctxp` from inside any project. Pure standard library — zero third-party
+runtime dependencies (the optional MCP server is the one exception).
+
+## Install
+
+Pick one:
+
+```bash
+# Recommended: isolated global install, doesn't touch your other Python envs
+brew install pipx        # if you don't have pipx yet (macOS/Linuxbrew)
+pipx install .           # from this folder
+```
+
+```bash
+# Or: plain pip (into your current environment / venv)
+pip install .
+```
+
+```bash
+# Or: build once, install the wheel anywhere (no network needed after this)
+python3 -m build --wheel
+pip install dist/contextpilot-*-py3-none-any.whl
+```
+
+Requires Python 3.8+. Both `ctxp` and `contextpilot` are installed as
+identical aliases for the same binary — use whichever you prefer.
+
+## Quick start
+
+```bash
+cd your-project/
+ctxp init                                  # first-time setup (safe to re-run)
+ctxp integrations --apply                  # Codex/Claude/Copilot/Antigravity + MCP templates
+ctxp dashboard                             # local web view, runs in the background
+
+ctxp task "add health score history chart" --profile fullstack
+ctxp symbols
+ctxp bundle "add health score history chart" --profile fullstack
+# → give the generated bundle (or current-task.md) to your coding agent
+
+# after the agent makes changes:
+ctxp test-impact
+ctxp secrets-check
+ctxp drift
+ctxp pr-summary
+```
+
+## Command reference
+
+### Core context
+
+| Command | Purpose |
+|---|---|
+| `ctxp init` | Creates `.ai-context/`, `AGENTS.md`, `CLAUDE.md`, ignore files, symbol map, index. |
+| `ctxp refresh` | Full refresh: latest-impact, runtime/integration maps, token report, optional Graphify/Repomix. |
+| `ctxp refresh --quick` | Just `latest-impact.md` + classification — cheap, safe to run before every task. |
+| `ctxp watch` | Foreground file watcher, auto-refreshes on change. |
+| `ctxp status` | Quick look at current `.ai-context` state. |
+| `ctxp doctor` | Read-only health check (missing files, staleness, tool availability). |
+| `ctxp update` | Pulls the latest ContextPilot source from a configured location and reinstalls. |
+
+### Task-scoped context
+
+| Command | Purpose |
+|---|---|
+| `ctxp task "<description>" [--profile NAME]` | Generates `.ai-context/current-task.md` scoped to one task. |
+| `ctxp symbols` | Extracts imports/classes/functions/routes per file → `symbol-map.md` + `symbols.json`. |
+| `ctxp search "<query>" [--path DIR] [--limit N]` | Bounded, ignore-aware search (prefers `rg`). |
+| `ctxp bundle "<description>" [--profile NAME]` / `--latest` | One compact, paste-ready context bundle for a specific task. |
+| `ctxp index` | Builds the local SQLite metadata index (files/symbols/imports/ownership). |
+| `ctxp explain <file>` | Classification, tokens, symbols, imports, related files for one file. |
+| `ctxp related <file>` | Files with overlapping symbols/imports/naming. |
+
+### Quality & safety
+
+| Command | Purpose |
+|---|---|
+| `ctxp test-impact` | Suggests which tests/checks to run based on changed files. |
+| `ctxp secrets-check [--strict]` | Scans `.ai-context/` + changed files for likely secrets (redacted preview only). |
+| `ctxp drift` | Deep check: stale docs, dead file references, unmatched ownership patterns. |
+| `ctxp fill-todos` | Generates a task packet listing remaining TODOs for a coding agent to fill — never calls an LLM itself. |
+| `ctxp budget` | Token cost estimate for context/changed files. |
+| `ctxp prune [--apply] [--keep N]` | Flags oversized/stale context; `--apply` cleans up `*.bak.*` backup sprawl. |
+| `ctxp pr-summary` | Conservative PR/commit summary draft from git + impact (never claims tests passed). |
+
+### Multi-agent integration
+
+| Command | Purpose |
+|---|---|
+| `ctxp integrations [--apply] [--dry-run] [--tool codex\|claude\|copilot\|antigravity\|mcp]` | Status of / creates safe repo-level integration files for each tool. |
+| `ctxp mcp-config [--print] [--write-template]` | Prints or writes MCP config templates for each tool. |
+| `ctxp mcp` | Runs an MCP server (stdio) exposing ContextPilot data — 20 tools, see `.ai-context/MCP_USAGE.md`. |
+
+### Dashboard
+
+| Command | Purpose |
+|---|---|
+| `ctxp dashboard [--port N] [--foreground] [--stop]` | Local web dashboard. Runs detached in the background by default. |
+
+Run `ctxp <command> --help` for the full flag list on any command.
+
+## Dashboard
+
+`ctxp dashboard` starts a local, read-only web view (default
+`http://127.0.0.1:8765`) and — unlike most CLIs — **runs in the background
+by default**: it returns control to your shell immediately, writes a PID
+file and log under `~/.contextpilot/`, and `ctxp dashboard --stop` kills it.
+Pass `--foreground` for the old blocking behavior.
+
+**Multi-project**: every project `ctxp init`/`ctxp dashboard` has touched
+is registered in `~/.contextpilot/projects.json`. A single running
+dashboard instance can switch between all of them from the sidebar
+dropdown — no restart needed when you `cd` into a different project and
+run `ctxp dashboard` again (it detects the running instance and just
+registers the new project).
+
+Sections: Project Overview/Architecture/Module Map/API/Infra/Integrations/
+Runtime maps, per-module docs (with a TODO-completeness badge), Latest
+Impact, Current Task, Fill-TODOs Task, Dependency Graph, Token Budget,
+Symbol Map, Test Impact, Drift, Secrets, Bundles, Command Policy,
+Commands & Usage Guide, Agent Integrations.
+
+The dependency graph (D3, built from Graphify's `graph.json`) has a
+search box, a per-community legend with show/hide toggles, and a click-to-
+inspect info panel with a clickable neighbor list — modeled on Graphify's
+own `graph.html` viewer. Only well-connected nodes are labeled by default
+(hover reveals any label) so dense graphs stay readable.
+
+## Measuring actual token savings
+
+```bash
+ctxp budget      # per-file breakdown + warnings, writes token-report.md
+ctxp tokens      # whole-repo vs Repomix vs .ai-context comparison
+```
+
+`ctxp tokens` reports two `.ai-context` numbers, not one:
+- **Typical single task**: `00_PROJECT_OVERVIEW.md` + `latest-impact.md` +
+  the largest module doc — what `AGENTS.md`'s "Before Coding" section
+  actually tells an agent to read. This is the number that matters
+  day-to-day.
+- **Full package**: every doc summed — the ceiling if something reads
+  literally everything generated (rare — onboarding/audit, not normal use).
+
+Both are compared against the whole repo read raw, and against Repomix's
+already-compressed pack. Uses a ~4 chars/token estimate by default; set
+`ANTHROPIC_API_KEY` and it calls the real `/v1/messages/count_tokens`
+endpoint for an exact count instead (plain stdlib HTTP, silently falls
+back to the estimate if the key is missing or the call fails).
+
+## Multi-agent integration
+
+```bash
+ctxp integrations --apply
+```
+
+Creates, per tool, only what that tool actually reads — never touches
+global/user config, never writes secret values:
+
+| Tool | Files created | Status model |
+|---|---|---|
+| Codex | `AGENTS.md` (managed section) | Ready once the file exists |
+| Claude Code | `CLAUDE.md` + `.claude/skills/contextpilot/SKILL.md` | Partial — verify with `/memory` |
+| GitHub Copilot | `.github/copilot-instructions.md` + `.github/instructions/contextpilot.instructions.md` | Partial — verify repo custom instructions are enabled |
+| Antigravity | `.agents/skills/contextpilot/SKILL.md` | Manual Required — skill path is version-dependent |
+| MCP | `.ai-context/mcp/*.example.{json,toml}` templates | Template Ready — copy into your tool's MCP config manually |
+
+Check status any time with `ctxp integrations`; see
+`.ai-context/AGENT_INTEGRATIONS.md` and `.ai-context/COMMANDS_GUIDE.md`
+(also rendered in the dashboard) for the full recommended workflow.
+
+## MCP server
+
+```bash
+pip install 'contextpilot[mcp]'   # optional dependency, only needed for this
+ctxp mcp
+```
+
+Connect it to Claude Code:
+
+```bash
+claude mcp add --scope user contextpilot -- ctxp mcp   # all projects
+# or, per project:
+cd your-project/ && claude mcp add contextpilot -- ctxp mcp
+```
+
+For other clients (Codex, Copilot, Antigravity, Claude Desktop, Cursor,
+...) see `.ai-context/mcp/*.example.*` after `ctxp mcp-config --write-template`,
+or `.ai-context/MCP_USAGE.md` for the full tool list (20 tools: bootstrap/
+refresh/status/doc/graph/token-report/current-task/module-context/
+symbol-map/search/bundle/test-impact/token-budget/command-policy/
+explain-file/related-files/drift/secrets — never returns raw secret
+values or full source files by default).
+
+## What it creates
+
+- `.ai-context/00_PROJECT_OVERVIEW.md` … `08_RUNTIME_MAP.md` — scoped summaries
+- `.ai-context/modules/*.md` — frontend/backend/infra/ai-analysis notes,
+  auto-filled from real manifests (`package.json`, `pyproject.toml`,
+  detected entrypoints) where possible — only genuinely undeterminable
+  fields (like "Responsibilities") stay as `TODO: Fill after project
+  inspection.` for a human or `ctxp fill-todos` + an agent to complete
+- `.ai-context/ownership-map.yaml` / `profiles.yaml` — path→module routing, context profiles
+- `.ai-context/symbol-map.md` / `symbols.json` / `index.sqlite` — lightweight code shape, no full source
+- `.ai-context/latest-impact.md` — kept current by `ctxp refresh`
+- `AGENTS.md` / `CLAUDE.md` — token-usage policy + ContextPilot managed sections (safe to re-run)
+- `.aiignore` / `.repomixignore` — merged, never duplicated
+- Graphify (`graphify-out/`) and Repomix (`.ai-context/repomix-output.xml`) output, if available
+
+## Notes
+
+- **Graphify runs code-only automatically**, no `rsync` needed — copies
+  only real source-code files into a temp dir, runs `graphify . --no-viz`
+  there (no LLM API key prompt), then moves `graphify-out/` back. A
+  previous `graphify-out/` is preserved as `graphify-out.bak.<timestamp>/`
+  — run `ctxp prune --apply` periodically to clean old backups (keeps the
+  2 most recent per family by default).
+- Works without git (falls back to the current directory) but changed/
+  staged file tracking in `latest-impact.md` needs git.
+- Per-project overrides via `.ai-context.conf` at the repo root:
+  `SKIP_GRAPHIFY=true` / `SKIP_REPOMIX=true` / `REPOMIX_EXTRA_ARGS="..."` /
+  `GRAPHIFY_CODE_EXTENSIONS="..."`.
+- Set `CI=true` and it defaults to `--no-install` automatically (override
+  with `CONTEXTPILOT_ALLOW_INSTALL_IN_CI=true`).
+
+## Updating
+
+```bash
+ctxp update --source /path/to/contextpilot        # a local checkout
+ctxp update --source https://github.com/kaanbozbek/ContextPilot.git
+ctxp update --check                                # just show current version + configured source
+```
+
+The source is remembered after the first `--source` call — later,
+`ctxp update` alone is enough. Never reaches out to a remote you haven't
+explicitly pointed it at.
+
+## License
+
+MIT
