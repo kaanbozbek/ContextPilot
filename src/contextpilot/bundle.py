@@ -44,7 +44,9 @@ def build_bundle(root: Path, task: str, profile_name: str) -> str:
     from .ranking import rank_files
     intent = classify_intent(task)
     profile = get_profile(root, intent["profile"] if profile_name == "auto" else profile_name)
-    reads = "\n".join(f"- `{f}`" for f in profile.read) or "(none configured)"
+    reads = "\n".join(f"- `{f}`" for f in profile.read if (root / f).is_file()) or "(none configured; inspect relevant source)"
+    if (root / "PROJECT_MEMORY.md").is_file():
+        reads += "\n- `PROJECT_MEMORY.md` (reviewed project decisions, only when relevant)"
 
     search_terms = suggest_search_terms(task)
     relevant_files = rank_files(root, task)

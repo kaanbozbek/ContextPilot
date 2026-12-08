@@ -94,6 +94,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_task.add_argument("-q", "--quiet", action="store_true", help="Suppress informational output.")
     p_task.add_argument("--dry-run", action="store_true", help="Show what would happen; do not write anything.")
 
+    p_run = sub.add_parser("run", help="Prepare a task or invoke the local Codex/Claude CLI.")
+    p_run.add_argument("description")
+    p_run.add_argument("--agent", choices=["codex", "claude"], default="codex")
+    p_run.add_argument("--execute", action="store_true", help="Explicitly invoke the local agent.")
+    p_run.add_argument("--check", action="store_true", help="Run detected checks after execution; trusted projects only.")
+    p_run.add_argument("path", nargs="?", default=".")
+
     p_runlog = sub.add_parser("run-log", help="Append a short agent-run record to .ai-context/runs/.")
     p_runlog.add_argument("description", help="Short task description for this run.")
     p_runlog.add_argument("path", nargs="?", default=".", help="Project directory (default: current directory).")
@@ -289,6 +296,9 @@ def main(argv: list[str] | None = None) -> int:
         elif command == "task":
             from .task import run_task_command
             return run_task_command(path, args.description, args.profile)
+        elif command == "run":
+            from .orchestrator import run_agent
+            return run_agent(detect_repo_root(path), args.description, args.agent, args.execute, args.check)
         elif command == "run-log":
             from .task import run_run_log_command
             return run_run_log_command(path, args.description)

@@ -105,7 +105,11 @@ ctxp pr-summary
 | `ctxp mcp-config [--print] [--write-template]` | Prints or writes MCP config templates for each tool. |
 | `ctxp mcp` | Runs an MCP server (stdio) exposing ContextPilot data — 20 tools, see `.ai-context/MCP_USAGE.md`. |
 
-### Dashboard
+### Experimental agent runner
+
+See [Agent workflow](docs/AGENT_WORKFLOW.md) for opt-in Codex/Claude CLI execution and usage telemetry. `ctxp run` prepares only unless `--execute` is supplied.
+
+## Dashboard
 
 | Command | Purpose |
 |---|---|
@@ -154,8 +158,8 @@ ctxp tokens      # whole-repo vs Repomix vs .ai-context comparison
   literally everything generated (rare — onboarding/audit, not normal use).
 
 Both are compared against the whole repo read raw, and against Repomix's
-already-compressed pack. Uses a ~4 chars/token estimate by default; set
-`ANTHROPIC_API_KEY` and it calls the real `/v1/messages/count_tokens`
+already-compressed pack. Uses a ~4 chars/token estimate by default; opt in with `CONTEXTPILOT_REMOTE_TOKEN_COUNT=1` and set
+`ANTHROPIC_API_KEY` to allow it to call the real `/v1/messages/count_tokens`
 endpoint for an exact count instead (plain stdlib HTTP, silently falls
 back to the estimate if the key is missing or the call fails).
 

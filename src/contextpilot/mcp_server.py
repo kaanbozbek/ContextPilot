@@ -224,7 +224,7 @@ def build_server():
         }
 
     @mcp.tool()
-    def contextpilot_get_context_bundle(path: str = ".", task: str = "", profile: str = "default") -> dict:
+    def contextpilot_get_context_bundle(path: str = ".", task: str = "", profile: str = "auto") -> dict:
         """Generate (or regenerate) a compact, task-scoped context bundle:
         recommended reads, likely relevant files, suggested searches, test
         impact, and a token estimate. Does not dump full source files."""

@@ -316,7 +316,8 @@ IGNORE_PATTERNS: list[str] = [
     "*.png", "*.jpg", "*.jpeg", "*.gif", "*.webp", "*.ico", "*.pdf", "*.zip", "*.tar", "*.gz",
     "generated/", "openapi/generated/", "swagger/generated/",
     ".ai-context/repomix-output.xml", "graphify-out/", "graphify-out.bak.*/",
-    ".venv/", "__pycache__/", "*.pyc",
+    ".venv/", "__pycache__/", "*.pyc", ".ai-context/",
+    ".env", ".env.*", "*.pem", "*.key", "*.pfx", "*.p12",
     ".terraform/", "*.tfstate", "*.tfstate.backup",
 ]
 
