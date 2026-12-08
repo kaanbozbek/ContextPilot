@@ -53,4 +53,20 @@ def classify_intent(task: str) -> dict:
         mode = "standard"
         profile = ("frontend" if words & {"ui", "component", "dashboard", "chart", "layout"}
                    else "backend-api" if words & {"api", "endpoint", "backend"} else "default")
-    return {"mode": mode, "profile": profile, "terms": technical_terms(task)}
+    normalized = fold(task)
+    # Broad/risky work wins over superficial wording. This is an advisory
+    # heuristic, not a permission boundary or a semantic guarantee.
+    broad = re.search(r"\b(?:architect(?:ure)?|refactor|migrat\w*|cross[- ](?:module|service)|"
+                      r"repo[- ]wide|across|everywhere|all files|all services|"
+                      r"mimari|refaktor\w*|tum (?:dosya|servis)\w*|her yerde)\b", normalized)
+    narrow = re.search(r"\b(?:typo|empty[- ]state|label|placeholder|message|"
+                       r"button text|copy|metn\w*|mesaj\w*|yazi\w*)\b", normalized)
+    edit = re.search(r"\b(?:change|replace|rename|fix|update|degistir\w*|duzelt\w*)\b", normalized)
+    if mode == "deep" or broad:
+        mode, reason = "deep", "risk or cross-cutting scope"
+    elif mode == "fast" or (narrow and edit and len(task) <= 250):
+        mode, reason = "fast", "apparently localized edit"
+    else:
+        mode, reason = "standard", "default scope; verify before editing"
+    return {"mode": mode, "profile": profile, "terms": technical_terms(task),
+            "reason": reason}

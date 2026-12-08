@@ -103,9 +103,14 @@ def build_parser() -> argparse.ArgumentParser:
     p_ui.add_argument("--create-launcher", nargs="?", const="", default=None, metavar="DIR",
                       help="Write a double-click launcher (ContextPilot.bat on Windows) to DIR, default: your Desktop.")
     p_run.add_argument("--check", action="store_true", help="Run detected checks after execution; trusted projects only.")
+    p_run.add_argument("--repair", type=int, choices=range(4), default=0, metavar="N",
+                       help="Opt in to up to N automatic repair attempts (1–3); requires --execute, implies --check, trusted projects only.")
+    p_run.add_argument("--token-budget", type=int, default=None, metavar="TOKENS",
+                       help="Stop additional agent calls when reported usage reaches the per-run budget; not a live provider cap.")
     p_run.add_argument("--resume", metavar="SESSION_ID", default=None,
                        help="Send the description as a reply to an earlier agent session (implies --execute).")
     p_run.add_argument("path", nargs="?", default=".")
+
     p_bench = sub.add_parser("benchmark", help="Measure real token savings: plain agent vs `ctxp run` on your own tasks.")
     p_bench.add_argument("--task", action="append", default=[], required=True,
                          help="A task to run in both arms; repeat for several tasks.")
@@ -114,6 +119,19 @@ def build_parser() -> argparse.ArgumentParser:
     p_bench.add_argument("--yes", action="store_true", help="Start the runs (they use your agent quota).")
     p_bench.add_argument("path", nargs="?", default=".")
 
+    p_expand = sub.add_parser("expand", help="Find another bounded page of relevant source locations.")
+    p_expand.add_argument("query")
+    p_expand.add_argument("--path-filter", default=None)
+    p_expand.add_argument("--offset", type=int, default=0)
+    p_expand.add_argument("--limit", type=int, default=5)
+    p_expand.add_argument("--exclude", action="append", default=[])
+    p_expand.add_argument("path", nargs="?", default=".")
+    p_workflow = sub.add_parser("workflow", help="Validate or execute a sequential multi-agent DAG.")
+    p_workflow.add_argument("spec", help="JSON workflow specification")
+    p_workflow.add_argument("--execute", action="store_true")
+    p_workflow.add_argument("--resume", action="store_true")
+    p_workflow.add_argument("--retry-failed", action="store_true")
+    p_workflow.add_argument("path", nargs="?", default=".")
     p_runlog = sub.add_parser("run-log", help="Append a short agent-run record to .ai-context/runs/.")
     p_runlog.add_argument("description", help="Short task description for this run.")
     p_runlog.add_argument("path", nargs="?", default=".", help="Project directory (default: current directory).")
@@ -321,10 +339,24 @@ def main(argv: list[str] | None = None) -> int:
         elif command == "run":
             from .orchestrator import run_agent
             return run_agent(detect_repo_root(path), args.description, args.agent, args.execute, args.check, args.review,
-                             resume=args.resume)
+                             resume=args.resume, repair=args.repair, token_budget=args.token_budget)
         elif command == "benchmark":
             from .benchmark import run_benchmark
             return run_benchmark(detect_repo_root(path), args.task, args.agent, max(1, args.reps), args.yes)
+        elif command == "expand":
+            import json
+            from .expansion import expand_context
+            print(json.dumps(expand_context(detect_repo_root(path), args.query, args.path_filter,
+                                            args.offset, args.limit, args.exclude), indent=2, ensure_ascii=False))
+            return 0
+        elif command == "workflow":
+            import json
+            from .workflow import execute_workflow
+            code, result = execute_workflow(detect_repo_root(path),
+                                            json.loads(Path(args.spec).read_text(encoding="utf-8")),
+                                            args.execute, args.resume, args.retry_failed)
+            print(json.dumps(result, indent=2, ensure_ascii=False))
+            return code
         elif command == "run-log":
             from .task import run_run_log_command
             return run_run_log_command(path, args.description)
@@ -388,6 +420,9 @@ def main(argv: list[str] | None = None) -> int:
         else:
             parser.print_help()
             return 1
+    except (ValueError, OSError) as exc:
+        log_error(str(exc))
+        return 2
     except KeyboardInterrupt:
         log_error("Interrupted.")
         return 130

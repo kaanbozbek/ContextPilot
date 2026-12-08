@@ -141,6 +141,11 @@ def parse_run_output(text: str) -> dict:
     if message["parsed"]:
         info.update(agent_parsed=True, agent_text=message["text"], denials=message["denials"],
                     total_tokens=message["total_tokens"], num_turns=message["num_turns"])
+    # The runner emits final telemetry for the complete multi-call run.
+    record = info["telemetry"] or {}
+    for key in ("total_tokens", "num_turns"):
+        if key in record:
+            info[key] = record[key]
     return info
 
 
@@ -308,6 +313,12 @@ def report_html(record: dict, review_text: str = "") -> str:
              f"{html.escape(when)}</div></header><div class=\"pills\">"]
     parts += [f'<span class="pill">{html.escape(k)}: <b>{html.escape(str(v))}</b></span>' for k, v in pills]
     parts.append("</div>")
+    budget = record.get("token_budget") or {}
+    if budget.get("limit") is not None:
+        detail = f"{budget.get('known_tokens', 0):,} / {budget['limit']:,} reported tokens; {budget.get('status', '?')}"
+        if not budget.get("complete"):
+            detail += "; incomplete usage"
+        parts.append("<section><h2>Token budget</h2><p>" + html.escape(detail) + "</p></section>")
     parts.append("<section><h2>Agent report</h2>" + (markdown_to_html(record.get("summary") or "")
                                                      or "<p>No report.</p>") + "</section>")
     if record.get("permission_denials"):

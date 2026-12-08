@@ -238,6 +238,16 @@ def build_server():
             return {"ok": False, "error": str(exc)}
 
     @mcp.tool()
+    def contextpilot_expand_context(path: str = ".", query: str = "", path_filter: str | None = None,
+                                    offset: int = 0, limit: int = 5, exclude: list[str] | None = None) -> dict:
+        """Read-only bounded source locations. Expand only when initial context is insufficient."""
+        from .expansion import expand_context
+        try:
+            return {"ok": True, **expand_context(_resolve(path), query, path_filter, offset, limit, exclude)}
+        except (ValueError, OSError) as exc:
+            return {"ok": False, "error": str(exc)}
+
+    @mcp.tool()
     def contextpilot_get_test_impact(path: str = ".") -> dict:
         """Return suggested test/check commands and manual checks for the
         current changed files. Never claims a test actually passed."""
