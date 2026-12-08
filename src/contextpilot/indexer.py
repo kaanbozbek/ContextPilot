@@ -80,9 +80,13 @@ def build_index(root: Path) -> int:
     file_count = 0
 
     with conn:
-        conn.execute("DELETE FROM files")
-        conn.execute("DELETE FROM symbols")
-        conn.execute("DELETE FROM imports")
+        from .common import should_ignore_path
+        old = {row[0]: row[1:] for row in conn.execute(
+            "SELECT path, size_bytes, mtime, classification, context_files FROM files")}
+        for rel in old:
+            if not (root / rel).is_file() or should_ignore_path(rel) or (root / rel).is_symlink():
+                for table, column in (("files", "path"), ("symbols", "file_path"), ("imports", "file_path")):
+                    conn.execute(f"DELETE FROM {table} WHERE {column} = ?", (rel,))
         conn.execute("DELETE FROM ownership")
 
         for rule in rules:
@@ -92,9 +96,6 @@ def build_index(root: Path) -> int:
             )
 
         for fp, rel in iter_source_files(root):
-            text = safe_read_text(fp)
-            if text is None:
-                continue
             try:
                 stat = fp.stat()
             except OSError:
@@ -103,6 +104,15 @@ def build_index(root: Path) -> int:
             rule = match_rule(rel, rules)
             classification = rule.module if (rule and rule.module) else classify_path(rel)
             context_files = ",".join(rule.context) if rule else ""
+            signature = (stat.st_size, stat.st_mtime, classification, context_files)
+            if old.get(rel) == signature:
+                file_count += 1
+                continue
+            text = safe_read_text(fp)
+            if text is None:
+                continue
+            for table, column in (("files", "path"), ("symbols", "file_path"), ("imports", "file_path")):
+                conn.execute(f"DELETE FROM {table} WHERE {column} = ?", (rel,))
 
             conn.execute(
                 """INSERT INTO files (path, ext, size_bytes, line_count, estimated_tokens,

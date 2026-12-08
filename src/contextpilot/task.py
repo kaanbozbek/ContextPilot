@@ -14,7 +14,11 @@ _AVOID_DEFAULTS = ["node_modules/", "dist/", "build/", "coverage/", "lock files"
 
 
 def render_current_task(task: str, profile_name: str, root: Path) -> str:
-    profile = get_profile(root, profile_name)
+    from .intent import classify_intent
+    from .ranking import rank_files
+    intent = classify_intent(task)
+    profile = get_profile(root, intent['profile'] if profile_name == 'auto' else profile_name)
+    relevant = '\n'.join(f'- `{p}`' for p in rank_files(root, task)) or '(no ranked matches; targeted search required)'
     reads = "\n".join(f"- `{f}`" for f in profile.read) or "(none configured — see `.ai-context/profiles.yaml`)"
     avoid = "\n".join(f"- {a}" for a in (profile.avoid or _AVOID_DEFAULTS))
     searches = "\n".join(f"- `{t}`" for t in suggest_search_terms(task)) or "(none)"
@@ -34,7 +38,14 @@ def render_current_task(task: str, profile_name: str, root: Path) -> str:
 {reads}
 
 ## Likely Relevant Files
-TODO: narrow down using the suggested searches below plus `.ai-context/latest-impact.md`.
+{relevant}
+
+## Routing Hint
+{intent['mode']} (heuristic)
+
+## Acceptance Checks
+- Implement only the requested change; preserve unrelated behavior.
+- Verify the diff and run relevant checks.
 
 ## Suggested Searches
 {searches}

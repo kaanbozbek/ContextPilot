@@ -766,47 +766,29 @@ markdown/text string; the rest return structured summaries. Nothing returns raw 
 
 CONTEXTPILOT_AGENTS_BLOCK = """# ContextPilot Agent Instructions
 
-This repository uses ContextPilot for token-efficient AI coding.
-
-## Before Coding
-1. Read `.ai-context/current-task.md` if present.
-2. Read `.ai-context/latest-impact.md`.
-3. Read `.ai-context/current-bundle.md` if present.
-4. Read `.ai-context/00_PROJECT_OVERVIEW.md`.
-5. Use `.ai-context/symbol-map.md` before reading full source files.
-6. Use `ctxp search "<query>"` instead of broad grep.
-7. Use `ctxp explain <file>` before opening large files.
-8. Use `ctxp test-impact` before choosing tests.
-9. Use `ctxp secrets-check` before finalizing.
-
-## Token Policy
-Small context first. Full source only when necessary."""
+For each new task, run `ctxp bundle "<original task>" --profile auto` once,
+or call the ContextPilot MCP bundle tool with the actual project path.
+Use that output directly; do not reread current-task/current-bundle or the
+entire symbol map. Read only the ranked source and relevant project memory.
+If context is missing or stale, use targeted search and verify actual code.
+Do not treat heuristic routing as a user requirement.
+Keep unrelated behavior unchanged. Run relevant checks and report outcomes.
+Never disclose secrets or disable agent sandbox/permission controls.
+If ctxp is unavailable, use normal targeted source inspection.
+"""
 
 CONTEXTPILOT_CLAUDE_BLOCK = """# ContextPilot Instructions
 
-This repository uses ContextPilot to reduce token usage and guide Claude Code.
-
-## Required First Reads
-1. `.ai-context/current-task.md` if present
-2. `.ai-context/latest-impact.md`
-3. `.ai-context/current-bundle.md` if present
-4. `.ai-context/00_PROJECT_OVERVIEW.md`
-
-## Preferred Commands
-- `ctxp refresh --quick`
-- `ctxp task "<task>" --profile fullstack`
-- `ctxp symbols`
-- `ctxp search "<query>"`
-- `ctxp explain <file>`
-- `ctxp related <file>`
-- `ctxp test-impact`
-- `ctxp secrets-check`
-
-## Rules
-- Do not scan the whole repository unless necessary.
-- Do not read dependency/build/generated/log/lock/binary files by default.
-- Use symbol map before opening large files.
-- Read full source only when necessary."""
+For each new task, run `ctxp bundle "<original task>" --profile auto` once,
+or call the ContextPilot MCP bundle tool with the actual project path.
+Use that output directly; do not reread current-task/current-bundle or the
+entire symbol map. Read only the ranked source and relevant project memory.
+If context is missing or stale, use targeted search and verify actual code.
+Do not treat heuristic routing as a user requirement.
+Keep unrelated behavior unchanged. Run relevant checks and report outcomes.
+Never disclose secrets or disable agent sandbox/permission controls.
+If ctxp is unavailable, use normal targeted source inspection.
+"""
 
 CONTEXTPILOT_COPILOT_INSTRUCTIONS_MD = """# ContextPilot Instructions For GitHub Copilot
 

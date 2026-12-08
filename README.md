@@ -32,8 +32,12 @@ python3 -m build --wheel
 pip install dist/contextpilot-*-py3-none-any.whl
 ```
 
-Requires Python 3.8+. Both `ctxp` and `contextpilot` are installed as
+Requires Python 3.10+. Both `ctxp` and `contextpilot` are installed as
 identical aliases for the same binary — use whichever you prefer.
+
+## Windows
+
+Native Windows PowerShell setup, Codex and Claude Code integration, and known limitations: [Windows guide](docs/WINDOWS.md). Core commands do not require Graphify or Repomix.
 
 ## Quick start
 
@@ -136,7 +140,7 @@ inspect info panel with a clickable neighbor list — modeled on Graphify's
 own `graph.html` viewer. Only well-connected nodes are labeled by default
 (hover reveals any label) so dense graphs stay readable.
 
-## Measuring actual token savings
+## Estimating context size (not actual agent usage)
 
 ```bash
 ctxp budget      # per-file breakdown + warnings, writes token-report.md
@@ -145,9 +149,7 @@ ctxp tokens      # whole-repo vs Repomix vs .ai-context comparison
 
 `ctxp tokens` reports two `.ai-context` numbers, not one:
 - **Typical single task**: `00_PROJECT_OVERVIEW.md` + `latest-impact.md` +
-  the largest module doc — what `AGENTS.md`'s "Before Coding" section
-  actually tells an agent to read. This is the number that matters
-  day-to-day.
+  the largest module doc — an illustrative legacy context-size estimate, not a measurement of agent usage.
 - **Full package**: every doc summed — the ceiling if something reads
   literally everything generated (rare — onboarding/audit, not normal use).
 

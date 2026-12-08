@@ -35,7 +35,7 @@ class SearchResult:
 
 
 def _search_with_ripgrep(root: Path, query: str, path_filter: str | None, limit: int) -> SearchResult:
-    cmd = ["rg", "--line-number", "--no-heading", "--max-count", "200", "--fixed-strings", query]
+    cmd = ["rg", "--line-number", "--no-heading", "--max-count", "200", "--ignore-case", "--fixed-strings", "--", query]
     if path_filter:
         cmd.append(path_filter)
     result = run(cmd, cwd=root)
@@ -64,8 +64,14 @@ def _search_with_python(root: Path, query: str, path_filter: str | None, limit: 
     matches: list[SearchMatch] = []
     total = 0
     base = (root / path_filter) if path_filter else root
-    for fp, rel in iter_source_files(base if base.is_dir() else root):
-        if path_filter and not rel.startswith(path_filter.rstrip("/")):
+    if base.is_file():
+        candidates = [(base, base.relative_to(root).as_posix())]
+    elif base.is_dir():
+        candidates = ((fp, fp.relative_to(root).as_posix()) for fp, _ in iter_source_files(base))
+    else:
+        candidates = ()
+    for fp, rel in candidates:
+        if should_ignore_path(rel) or fp.is_symlink():
             continue
         text = safe_read_text(fp)
         if not text:
@@ -83,6 +89,17 @@ def _search_with_python(root: Path, query: str, path_filter: str | None, limit: 
 
 
 def smart_search(root: Path, query: str, path_filter: str | None = None, limit: int = _DEFAULT_LIMIT) -> SearchResult:
+    if not query.strip() or limit <= 0:
+        return SearchResult(query=query)
+    limit = min(limit, 200)
+    if path_filter:
+        candidate = (root / path_filter).resolve()
+        try:
+            path_filter = candidate.relative_to(root.resolve()).as_posix()
+        except ValueError:
+            raise ValueError("Search path must remain inside the project")
+        if should_ignore_path(path_filter) or should_ignore_path(path_filter + "/file"):
+            return SearchResult(query=query)
     if command_exists("rg"):
         return _search_with_ripgrep(root, query, path_filter, limit)
     return _search_with_python(root, query, path_filter, limit)

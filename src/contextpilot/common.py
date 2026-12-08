@@ -270,7 +270,7 @@ def _write_marked_block_raw(path: Path, begin: str, end: str, content: str, labe
 
 def run(cmd: list[str], cwd: Path | None = None, capture: bool = True) -> subprocess.CompletedProcess:
     return subprocess.run(
-        cmd, cwd=cwd, capture_output=capture, text=True,
+        cmd, cwd=cwd, capture_output=capture, text=True, encoding='utf-8', errors='replace',
     )
 
 
@@ -689,13 +689,13 @@ def slugify(text: str) -> str:
 def get_git_changed_files(root: Path) -> list[str]:
     if not is_git_repo(root):
         return []
-    return [l for l in run(["git", "diff", "--name-only"], cwd=root).stdout.splitlines() if l.strip()]
+    return [l for l in run(["git", "-c", "core.quotepath=false", "diff", "--name-only", "-z"], cwd=root).stdout.split("\0") if l.strip()]
 
 
 def get_git_staged_files(root: Path) -> list[str]:
     if not is_git_repo(root):
         return []
-    return [l for l in run(["git", "diff", "--cached", "--name-only"], cwd=root).stdout.splitlines() if l.strip()]
+    return [l for l in run(["git", "-c", "core.quotepath=false", "diff", "--cached", "--name-only", "-z"], cwd=root).stdout.split("\0") if l.strip()]
 
 
 def get_git_branch(root: Path) -> str:
@@ -725,7 +725,7 @@ def iter_source_files(root: Path, max_files: int = 4000):
             if should_ignore_path(rel):
                 continue
             fp = Path(dirpath) / fn
-            if is_binary_file(fp):
+            if fp.is_symlink() or is_binary_file(fp):
                 continue
             yield fp, rel
             count += 1
