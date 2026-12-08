@@ -45,7 +45,8 @@ OPTS = Options()
 # Logging
 # ---------------------------------------------------------------------------
 
-_USE_COLOR = sys.stdout.isatty() and not os.environ.get("NO_COLOR")
+# sys.stdout is None under pythonw.exe / gui-scripts (ctxp-ui), so guard it.
+_USE_COLOR = bool(sys.stdout is not None and sys.stdout.isatty() and not os.environ.get("NO_COLOR"))
 
 _C = {
     "reset": "\033[0m" if _USE_COLOR else "",

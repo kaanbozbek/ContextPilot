@@ -12,13 +12,21 @@ from .common import run, is_git_repo, log_error, log_info
 from .intent import classify_intent
 from .impact import classify_changed_files
 from .test_impact import detect_test_commands
+from .runview import agent_message
 
 
-def agent_command(executable: str, agent: str) -> list[str]:
+def agent_command(executable: str, agent: str, resume: str | None = None) -> list[str]:
+    """`resume` continues an earlier agent session (Claude session id /
+    Codex thread id) so the user can answer the agent's question."""
     if agent == "codex":
-        return [executable, "exec", "--json", "--sandbox", "workspace-write", "-"]
+        cmd = [executable, "exec", "--json", "--sandbox", "workspace-write"]
+        return cmd + (["resume", resume, "-"] if resume else ["-"])
     if agent == "claude":
-        return [executable, "-p", "--output-format", "json", "--permission-mode", "default"]
+        # Headless (-p) runs cannot answer permission prompts, so "default" denies
+        # every edit. acceptEdits allows file edits in the project; shell commands
+        # still need an explicit allow rule.
+        cmd = [executable, "-p", "--output-format", "json", "--permission-mode", "acceptEdits"]
+        return cmd + (["--resume", resume] if resume else [])
     raise ValueError("Unsupported agent")
 
 
@@ -69,12 +77,15 @@ def run_checks(root: Path, paths: list[str]) -> list[dict]:
     return results
 
 
-def run_agent(root: Path, task: str, agent: str, execute: bool, check: bool, review: bool = False) -> int:
+def run_agent(root: Path, task: str, agent: str, execute: bool, check: bool, review: bool = False,
+              resume: str | None = None) -> int:
     root = root.resolve()
     if not task.strip():
         log_error("Task is required.")
         return 2
-    bundle = build_bundle(root, task, "auto")
+    if resume:
+        execute = True  # a reply always goes to the running agent session
+    bundle = "" if resume else build_bundle(root, task, "auto")
     if not execute:
         print(bundle)
         log_info("Preparation only. Add --execute to invoke the selected agent.")
@@ -82,19 +93,25 @@ def run_agent(root: Path, task: str, agent: str, execute: bool, check: bool, rev
     if not is_git_repo(root) or run(["git", "rev-parse", "--verify", "HEAD"], cwd=root).returncode:
         log_error("Execution requires a Git repository with an initial commit.")
         return 2
-    if changed_paths(root):
+    # A reply continues the same task, so the agent's own earlier edits may be present.
+    if not resume and changed_paths(root):
         log_error("Commit or stash existing changes before automated execution; interactive usage is unaffected.")
         return 2
     executable = shutil.which(agent)
     if not executable:
         log_error(f"{agent} CLI not found. Install and authenticate it first.")
         return 2
-    prompt = ("The fresh ContextPilot bundle is already provided below. Do not regenerate it. "
-              "Use it as retrieval hints, verify actual code and user intent, preserve unrelated behavior. "
-              "Do not commit or push. Report checks honestly.\n\n" + bundle)
+    if resume:
+        prompt = ("The user replied to your last message. Continue the same task in this project. "
+                  "Do not commit or push. Report checks honestly.\n\nUser reply:\n" + task)
+    else:
+        prompt = ("The fresh ContextPilot bundle is already provided below. Do not regenerate it. "
+                  "Use it as retrieval hints, verify actual code and user intent, preserve unrelated behavior. "
+                  "Do not commit or push. Report checks honestly. If you need a decision from the user, finish "
+                  "with one clear question; the user can reply and you will continue this session.\n\n" + bundle)
     started = time.monotonic()
     try:
-        result = subprocess.run(agent_command(executable, agent), cwd=root, input=prompt,
+        result = subprocess.run(agent_command(executable, agent, resume), cwd=root, input=prompt,
                                 text=True, encoding="utf-8", errors="replace",
                                 stdout=subprocess.PIPE, timeout=1800)
     except (OSError, subprocess.TimeoutExpired) as exc:
@@ -111,12 +128,20 @@ def run_agent(root: Path, task: str, agent: str, execute: bool, check: bool, rev
         try:
             reviewed = run_review(root, executable, agent, task, paths, role)
             print(f"\nSpecialist review ({role}):\n{reviewed.stdout}")
+            review_message = agent_message(reviewed.stdout)
             review_data.update(status="completed" if reviewed.returncode == 0 else "failed",
-                               usage=parse_usage(agent, reviewed.stdout))
+                               usage=parse_usage(agent, reviewed.stdout),
+                               text=(review_message["text"] if review_message["parsed"] else reviewed.stdout)[-6000:])
         except (OSError, subprocess.TimeoutExpired) as exc:
             review_data["status"] = "error"
             log_error(f"Specialist review did not complete: {exc}")
+    message = agent_message(result.stdout)
     telemetry = {"run_id": str(uuid.uuid4()), "review": review_data,
+                 "task": task[:500], "summary": message["text"][:8000],
+                 "kind": "reply" if resume else "task", "resumed_from": resume,
+                 "session_id": message["session_id"] or resume,
+                 "permission_denials": [d["tool"] for d in message["denials"]][:20],
+                 "cost_usd": message["cost_usd"], "changed_files": paths[:100],
                  "timestamp": datetime.now(timezone.utc).isoformat(), "agent": agent,
                  "mode": classify_intent(task)["mode"], "duration_seconds": round(time.monotonic()-started, 2),
                  "agent_exit_code": result.returncode, "usage": parse_usage(agent, result.stdout),
