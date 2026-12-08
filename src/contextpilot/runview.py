@@ -36,10 +36,32 @@ def log_level(line: str) -> str | None:
     return {"ERROR": "error", "WARN": "warn", "INFO": "info", "OK": "ok"}[match.group(1).strip()]
 
 
+def _int(value) -> int:
+    return value if isinstance(value, int) and not isinstance(value, bool) else 0
+
+
+def claude_total_tokens(event: dict) -> int | None:
+    """All tokens processed in a Claude run, sub-agents included.
+
+    `modelUsage` aggregates every model call of the session (sub-agents too);
+    the top-level `usage` only covers the main agent, which under-counts runs
+    that delegate. Falls back to `usage` when `modelUsage` is absent."""
+    models = event.get("modelUsage")
+    if isinstance(models, dict) and models:
+        return sum(_int(m.get(k)) for m in models.values() if isinstance(m, dict)
+                   for k in ("inputTokens", "outputTokens", "cacheReadInputTokens", "cacheCreationInputTokens"))
+    usage = event.get("usage")
+    if isinstance(usage, dict) and usage:
+        return sum(_int(usage.get(k)) for k in ("input_tokens", "output_tokens", "cache_read_input_tokens",
+                                                 "cache_creation_input_tokens"))
+    return None
+
+
 def agent_message(raw: str) -> dict:
     """Extract the human-readable result from Claude (`--output-format json`)
     or Codex (`exec --json`) output. Unknown formats yield parsed=False."""
-    out = {"parsed": False, "text": "", "denials": [], "cost_usd": None, "is_error": False, "session_id": None}
+    out = {"parsed": False, "text": "", "denials": [], "is_error": False, "session_id": None,
+           "total_tokens": None, "num_turns": None}
     for line in (raw or "").splitlines():
         stripped = line.strip()
         if not stripped.startswith("{") or '"result"' not in stripped:
@@ -49,15 +71,16 @@ def agent_message(raw: str) -> dict:
         except ValueError:
             continue
         if isinstance(event, dict) and event.get("type") == "result":
-            cost = event.get("total_cost_usd")
+            turns = event.get("num_turns")
             out.update(parsed=True, text=str(event.get("result") or "").strip(),
                        is_error=bool(event.get("is_error")),
                        session_id=event.get("session_id") if isinstance(event.get("session_id"), str) else None,
-                       cost_usd=cost if isinstance(cost, (int, float)) and not isinstance(cost, bool) else None)
+                       total_tokens=claude_total_tokens(event),
+                       num_turns=turns if isinstance(turns, int) and not isinstance(turns, bool) else None)
             out["denials"] = [{"tool": d.get("tool_name", "?"), "input": d.get("tool_input") or {}}
                               for d in event.get("permission_denials") or [] if isinstance(d, dict)]
             return out
-    texts = []
+    texts, total, turns = [], 0, 0
     for line in (raw or "").splitlines():
         try:
             event = json.loads(line)
@@ -67,9 +90,15 @@ def agent_message(raw: str) -> dict:
             continue
         if event.get("type") == "thread.started" and isinstance(event.get("thread_id"), str):
             out["session_id"] = event["thread_id"]
+        if event.get("type") == "turn.completed" and isinstance(event.get("usage"), dict):
+            # Codex: cached_input_tokens is a subset of input_tokens.
+            total += _int(event["usage"].get("input_tokens")) + _int(event["usage"].get("output_tokens"))
+            turns += 1
         item = event.get("item")
         if isinstance(item, dict) and item.get("type") in ("agent_message", "assistant_message") and item.get("text"):
             texts.append(str(item["text"]).strip())
+    if turns:
+        out.update(total_tokens=total, num_turns=turns)
     if texts:
         out.update(parsed=True, text="\n\n".join(texts))
     return out
@@ -78,7 +107,7 @@ def agent_message(raw: str) -> dict:
 def parse_run_output(text: str) -> dict:
     """Split the combined stdout/stderr of `ctxp run` into its parts."""
     text = strip_ansi(text or "")
-    info = {"errors": [], "warnings": [], "agent_text": "", "denials": [], "cost_usd": None,
+    info = {"errors": [], "warnings": [], "agent_text": "", "denials": [], "total_tokens": None, "num_turns": None,
             "agent_parsed": False, "telemetry": None, "review_role": None, "review_text": "", "body": ""}
     head = text
     start = text.rfind(_TELEMETRY)
@@ -111,7 +140,12 @@ def parse_run_output(text: str) -> dict:
     message = agent_message(info["body"])
     if message["parsed"]:
         info.update(agent_parsed=True, agent_text=message["text"], denials=message["denials"],
-                    cost_usd=message["cost_usd"])
+                    total_tokens=message["total_tokens"], num_turns=message["num_turns"])
+    # The runner emits final telemetry for the complete multi-call run.
+    record = info["telemetry"] or {}
+    for key in ("total_tokens", "num_turns"):
+        if key in record:
+            info[key] = record[key]
     return info
 
 
@@ -270,9 +304,9 @@ def report_html(record: dict, review_text: str = "") -> str:
         when = str(record.get("timestamp") or "")
     pills = [("Agent", record.get("agent", "?")), ("Duration", f"{record.get('duration_seconds', '—')}s"),
              ("Files changed", record.get("changed_files_count", "—")),
-             ("Output tokens", usage.get("output_tokens", "—"))]
-    if isinstance(record.get("cost_usd"), (int, float)):
-        pills.append(("Cost", f"${record['cost_usd']:.2f}"))
+             ("Total tokens", record.get("total_tokens") or "—")]
+    if isinstance(record.get("num_turns"), int):
+        pills.append(("Turns", record["num_turns"]))
     parts = [f"<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" "
              f"content=\"width=device-width,initial-scale=1\"><title>{title}</title><style>{_REPORT_CSS}</style>"
              f"</head><body><main><header><h1>{title}</h1><div class=\"meta\">ContextPilot run · "
@@ -421,7 +455,7 @@ def find_claude_session(root: Path, timestamp: str) -> str | None:
                 head = "".join(next(stream, "") for _ in range(12))
         except OSError:
             continue
-        if "The fresh ContextPilot bundle" in head:
+        if "The fresh ContextPilot bundle" in head or "The ContextPilot bundle below" in head:
             best = (gap, path.stem)
     return best[1] if best else None
 

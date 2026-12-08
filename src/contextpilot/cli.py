@@ -111,6 +111,14 @@ def build_parser() -> argparse.ArgumentParser:
                        help="Send the description as a reply to an earlier agent session (implies --execute).")
     p_run.add_argument("path", nargs="?", default=".")
 
+    p_bench = sub.add_parser("benchmark", help="Measure real token savings: plain agent vs `ctxp run` on your own tasks.")
+    p_bench.add_argument("--task", action="append", default=[], required=True,
+                         help="A task to run in both arms; repeat for several tasks.")
+    p_bench.add_argument("--agent", choices=["codex", "claude"], default="claude")
+    p_bench.add_argument("--reps", type=int, default=2, help="Repetitions per task and arm (default 2).")
+    p_bench.add_argument("--yes", action="store_true", help="Start the runs (they use your agent quota).")
+    p_bench.add_argument("path", nargs="?", default=".")
+
     p_expand = sub.add_parser("expand", help="Find another bounded page of relevant source locations.")
     p_expand.add_argument("query")
     p_expand.add_argument("--path-filter", default=None)
@@ -332,6 +340,9 @@ def main(argv: list[str] | None = None) -> int:
             from .orchestrator import run_agent
             return run_agent(detect_repo_root(path), args.description, args.agent, args.execute, args.check, args.review,
                              resume=args.resume, repair=args.repair, token_budget=args.token_budget)
+        elif command == "benchmark":
+            from .benchmark import run_benchmark
+            return run_benchmark(detect_repo_root(path), args.task, args.agent, max(1, args.reps), args.yes)
         elif command == "expand":
             import json
             from .expansion import expand_context

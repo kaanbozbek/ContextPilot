@@ -8,8 +8,12 @@ from pathlib import Path
 from contextpilot.runview import (agent_message, create_launcher, git_changes, launcher_script, log_level,
                                   parse_run_output, project_state)
 
-CLAUDE = json.dumps({"type": "result", "is_error": False, "result": "Renamed the title.",
-                     "total_cost_usd": 0.49, "permission_denials": [
+CLAUDE = json.dumps({"type": "result", "is_error": False, "result": "Renamed the title.", "num_turns": 7,
+                     "usage": {"input_tokens": 5, "output_tokens": 5},
+                     "modelUsage": {"main": {"inputTokens": 10, "outputTokens": 20, "cacheReadInputTokens": 300,
+                                             "cacheCreationInputTokens": 40},
+                                    "subagent": {"inputTokens": 1, "outputTokens": 2}},
+                     "permission_denials": [
                          {"tool_name": "Edit", "tool_input": {"file_path": "a.txt"}}]})
 TELEMETRY = {"run_id": "r1", "agent": "claude", "agent_exit_code": 0, "checks": [], "checks_requested": True}
 
@@ -20,7 +24,9 @@ class RunViewTests(unittest.TestCase):
                 + "[ERROR] No complete successful automated check set; inspect results.\n")
         parsed = parse_run_output(text)
         self.assertEqual(parsed["agent_text"], "Renamed the title.")
-        self.assertEqual(parsed["cost_usd"], 0.49)
+        self.assertEqual(parsed["total_tokens"], 373)  # all models incl. subagents, not just `usage`
+        self.assertEqual(parsed["num_turns"], 7)
+        self.assertNotIn("cost_usd", parsed)
         self.assertEqual(parsed["denials"][0]["tool"], "Edit")
         self.assertEqual(parsed["telemetry"]["run_id"], "r1")
         self.assertEqual(len(parsed["errors"]), 0)  # trailing log lines after telemetry are not body
@@ -41,8 +47,10 @@ class RunViewTests(unittest.TestCase):
     def test_codex_output(self):
         lines = "\n".join(json.dumps(e) for e in (
             {"type": "item.completed", "item": {"type": "agent_message", "text": "Done."}},
-            {"type": "turn.completed", "usage": {"input_tokens": 1}}))
+            {"type": "turn.completed", "usage": {"input_tokens": 1, "cached_input_tokens": 1, "output_tokens": 2}}))
         self.assertEqual(agent_message(lines)["text"], "Done.")
+        self.assertEqual(agent_message(lines)["total_tokens"], 3)
+        self.assertEqual(agent_message(lines)["num_turns"], 1)
         self.assertFalse(agent_message("not json")["parsed"])
 
     def test_git_changes_and_state(self):

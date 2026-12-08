@@ -103,8 +103,9 @@ def _num(value) -> str:
     return f"{value/1000:.1f}k" if value >= 10000 else f"{value:,}"
 
 
-def _cost(value) -> str:
-    return f"${value:.2f}" if isinstance(value, (int, float)) and not isinstance(value, bool) else "—"
+def _turns(record: dict, parsed: dict | None = None) -> str:
+    value = record.get("num_turns", (parsed or {}).get("num_turns"))
+    return str(value) if isinstance(value, int) and not isinstance(value, bool) else "—"
 
 
 def _duration(seconds) -> str:
@@ -114,10 +115,15 @@ def _duration(seconds) -> str:
     return f"{seconds // 60}m {seconds % 60:02d}s" if seconds >= 60 else f"{seconds}s"
 
 
-def _tokens(usage: dict) -> int | None:
-    # Codex cached_input_tokens is already included in input_tokens.
+def _tokens(record: dict, parsed: dict | None = None) -> int | None:
+    """Total tokens of the run including subagents (input, cache and output).
+    Older records only have the main agent's `usage`."""
+    for value in (record.get("total_tokens"), (parsed or {}).get("total_tokens")):
+        if isinstance(value, int) and not isinstance(value, bool):
+            return value
+    usage = record.get("usage") or {}
     values = [usage.get(k) for k in ("input_tokens", "cache_creation_input_tokens",
-                                     "cache_read_input_tokens")]
+                                     "cache_read_input_tokens", "output_tokens")]
     total = sum(v for v in values if isinstance(v, int))
     return total if any(isinstance(v, int) for v in values) else None
 
@@ -607,8 +613,8 @@ def main() -> int:
     metrics = ttk.Frame(result_page)
     metrics.grid(row=2, column=0, sticky="ew", pady=(0, px(14)))
     metric_labels = {}
-    for i, (key, title) in enumerate((("time", "Duration"), ("files", "Files changed"), ("tokens", "Tokens"),
-                                      ("cost", "Cost"), ("checks", "Checks"))):
+    for i, (key, title) in enumerate((("time", "Duration"), ("files", "Files changed"), ("tokens", "Total tokens"),
+                                      ("turns", "Turns"), ("checks", "Checks"))):
         metrics.columnconfigure(i, weight=1, uniform="metric")
         box = ttk.Frame(metrics, style="Card.TFrame", padding=(px(14), px(10)))
         box.grid(row=0, column=i, sticky="ew", padx=(0 if i == 0 else px(10), 0))
@@ -683,7 +689,7 @@ def main() -> int:
     runs_frame, runs_view = tree(history_split, (
         ("time", "When", 110, "w"), ("task", "Task", 300, "w"), ("agent", "Agent", 70, "w"),
         ("dur", "Duration", 80, "e"), ("files", "Files", 55, "e"), ("tokens", "Tokens", 80, "e"),
-        ("cost", "Cost", 65, "e"), ("checks", "Checks", 105, "w"), ("review", "Review", 90, "w")))
+        ("turns", "Turns", 55, "e"), ("checks", "Checks", 105, "w"), ("review", "Review", 90, "w")))
     detail_frame, detail_text = text_box(history_split)
     history_split.add(runs_frame, weight=3)
     history_split.add(detail_frame, weight=2)
@@ -920,15 +926,12 @@ def main() -> int:
         set_metric("checks", label, tone if tone != "muted" else None)
 
     def render_record(record: dict, parsed: dict | None, kind: str, exit_code: int | None = None):
-        usage = record.get("usage") or {}
-        total = _tokens(usage)
-        out = usage.get("output_tokens")
+        total = _tokens(record, parsed)
         set_metric("time", _duration(record.get("duration_seconds")))
         files = record.get("changed_files_count")
         set_metric("files", str(files) if isinstance(files, int) else "—")
-        set_metric("tokens", f"{_num(total)} / {_num(out)}" if total is not None else "—")
-        set_metric("cost", _cost(record.get("cost_usd") if record.get("cost_usd") is not None
-                                 else (parsed or {}).get("cost_usd")))
+        set_metric("tokens", _num(total))
+        set_metric("turns", _turns(record, parsed))
         render_summary(record, parsed, kind)
         render_review(record, parsed)
         render_checks(record)
@@ -1261,7 +1264,6 @@ def main() -> int:
         for i, record in enumerate(reversed(data["runs"])):
             iid = record.get("run_id") or f"legacy-{i}"
             history_runs[iid] = record
-            usage = record.get("usage") or {}
             checks, tone = _checks_summary(record)
             row_tone = "err" if record.get("agent_exit_code") not in (0, None) else ("warn" if tone in ("warn", "err") else "")
             rv = record.get("review") or {}
@@ -1271,7 +1273,7 @@ def main() -> int:
             runs_view.insert("", "end", iid=iid, tags=(row_tone,) if row_tone else (), values=(
                 _local_time(record.get("timestamp", "")), task_label,
                 record.get("agent", "—"), _duration(record.get("duration_seconds")),
-                record.get("changed_files_count", "—"), _num(_tokens(usage)), _cost(record.get("cost_usd")),
+                record.get("changed_files_count", "—"), _num(_tokens(record)), _turns(record),
                 checks, rv.get("role") or ("—" if rv.get("status") in (None, "skipped") else rv.get("status"))))
         children = runs_view.get_children()
         if children:
@@ -1284,13 +1286,11 @@ def main() -> int:
         if not chosen:
             return
         record = history_runs.get(chosen[0], {})
-        usage = record.get("usage") or {}
         rv = record.get("review") or {}
         chunks = [((record.get("task") or "Untitled run") + "\n", ("h1",)),
                   (f"{_local_time(record.get('timestamp', ''))} · {record.get('agent', '?')} · "
                    f"{_duration(record.get('duration_seconds'))} · exit {record.get('agent_exit_code', '?')} · "
-                   f"in {_num(_tokens(usage))} / out {_num(usage.get('output_tokens'))} tokens · "
-                   f"{_cost(record.get('cost_usd'))}\n", ("muted",))]
+                   f"{_num(_tokens(record))} tokens · {_turns(record)} turns\n", ("muted",))]
         if record.get("summary"):
             chunks += [("Agent report\n", ("h2",))] + markdown_chunks(record["summary"].strip())
         elif not record.get("task"):

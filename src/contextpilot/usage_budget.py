@@ -42,8 +42,12 @@ class TokenBudget:
     calls: list[dict] = field(default_factory=list)
     blocked: list[dict] = field(default_factory=list)
 
-    def record(self, stage: str, usage: dict) -> None:
-        self.calls.append({"stage": stage, "tokens": token_total(self.agent, usage)})
+    def record(self, stage: str, usage: dict, reported_total: int | None = None) -> None:
+        # Claude's modelUsage can include subagents absent from top-level usage.
+        total = token_total(self.agent, usage)
+        if self.agent == "claude" and _count(reported_total):
+            total = max(total or 0, reported_total) if total is not None else None
+        self.calls.append({"stage": stage, "tokens": total})
 
     @property
     def known(self) -> int:

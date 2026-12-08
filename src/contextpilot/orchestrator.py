@@ -18,6 +18,13 @@ from .repair import (MAX_REPAIRS, check_state, combine_usage, failure_signature,
                      public_checks, repair_prompt, stop_reason)
 
 
+# Short reports and focused exploration are where most of the token savings come from.
+REPORT_RULE = ("Do not spawn subagents for small tasks. End with a short plain report (under 150 words): "
+               "files changed, what changed, checks run and their result. No tables or headings unless asked. "
+               "If you need a decision from the user, end with one clear question; they can reply and you "
+               "will continue this session.")
+
+
 def agent_command(executable: str, agent: str, resume: str | None = None) -> list[str]:
     """`resume` continues an earlier agent session (Claude session id /
     Codex thread id) so the user can answer the agent's question."""
@@ -146,14 +153,12 @@ def run_agent(root: Path, task: str, agent: str, execute: bool, check: bool, rev
         return 2
     if resume:
         prompt = ("The user replied to your last message. Continue the same task in this project. "
-                  "Do not commit or push. Report checks honestly.\n\nUser reply:\n" + task)
+                  "Do not commit or push. " + REPORT_RULE + "\n\nUser reply:\n" + task)
     else:
-        prompt = ("The fresh ContextPilot bundle is already provided below. Do not regenerate it. "
-                  "Use it as retrieval hints, verify actual code and user intent, preserve unrelated behavior. "
-                  "Do not commit or push. Report checks honestly. If initial context is insufficient, use ctxp expand "
-                  "with a focused query or contextpilot_expand_context via MCP; read only necessary locations. "
-                  "If you need a decision from the user, finish "
-                  "with one clear question; the user can reply and you will continue this session.\n\n" + bundle)
+        prompt = ("The ContextPilot bundle below already did the search. Start from its exact matches and "
+                  "likely files; widen the search only if they are not enough. Verify code before editing, "
+                  "preserve unrelated behavior, do not commit or push. If needed use ctxp expand "
+                  "or contextpilot_expand_context via MCP. " + REPORT_RULE + "\n\n" + bundle)
     started = time.monotonic()
     try:
         result = subprocess.run(agent_command(executable, agent, resume), cwd=root, input=prompt,
@@ -165,8 +170,8 @@ def run_agent(root: Path, task: str, agent: str, execute: bool, check: bool, rev
     paths = changed_paths(root)
     message = agent_message(result.stdout)
     usage_records = [parse_usage(agent, result.stdout)]
-    budget.record("initial", usage_records[0])
-    costs = [message["cost_usd"]]
+    budget.record("initial", usage_records[0], reported_total=message.get("total_tokens"))
+    turns = [message["num_turns"]]
     denials = [d["tool"] for d in message["denials"]]
     session = message.get("session_id") or resume
     repair_data = {"requested": repair, "attempted": 0, "status": "disabled", "rounds": []}
@@ -206,8 +211,8 @@ def run_agent(root: Path, task: str, agent: str, execute: bool, check: bool, rev
                 message = agent_message(result.stdout)
                 session = message.get("session_id") or session
                 usage_records.append(parse_usage(agent, result.stdout))
-                budget.record("repair", usage_records[-1])
-                costs.append(message["cost_usd"])
+                budget.record("repair", usage_records[-1], reported_total=message.get("total_tokens"))
+                turns.append(message["num_turns"])
                 denials.extend(d["tool"] for d in message["denials"])
                 paths = changed_paths(root)
                 if result.returncode or message["is_error"] or message["denials"]:
@@ -238,7 +243,8 @@ def run_agent(root: Path, task: str, agent: str, execute: bool, check: bool, rev
             print(f"\nSpecialist review ({role}):\n{reviewed.stdout}")
             review_message = agent_message(reviewed.stdout)
             review_usage = parse_usage(agent, reviewed.stdout)
-            budget.record("review", review_usage)
+            budget.record("review", review_usage, reported_total=review_message.get("total_tokens"))
+            turns.append(review_message["num_turns"])
             review_data.update(status="completed" if reviewed.returncode == 0 else "failed",
                                usage=review_usage,
                                text=(review_message["text"] if review_message["parsed"] else reviewed.stdout)[-6000:])
@@ -254,7 +260,9 @@ def run_agent(root: Path, task: str, agent: str, execute: bool, check: bool, rev
                  "kind": "reply" if resume else "task", "resumed_from": resume,
                  "session_id": session,
                  "permission_denials": list(dict.fromkeys(denials))[:20],
-                 "cost_usd": sum(costs) if len(costs) == repair_data["attempted"] + 1 and all(c is not None for c in costs) else None, "changed_files": paths[:100],
+                 "total_tokens": budget.known if budget.complete else None,
+                 "num_turns": sum(turns) if len(turns) == len(budget.calls) and all(t is not None for t in turns) else None,
+                 "changed_files": paths[:100],
                  "timestamp": datetime.now(timezone.utc).isoformat(), "agent": agent,
                  "mode": classify_intent(task)["mode"], "duration_seconds": round(time.monotonic()-started, 2),
                  "agent_exit_code": result.returncode, "usage": combine_usage(usage_records),
