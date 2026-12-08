@@ -409,6 +409,9 @@ def main(argv: list[str] | None = None) -> int:
         else:
             parser.print_help()
             return 1
+    except (ValueError, OSError) as exc:
+        log_error(str(exc))
+        return 2
     except KeyboardInterrupt:
         log_error("Interrupted.")
         return 130

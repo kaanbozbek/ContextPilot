@@ -285,3 +285,8 @@ A workflow is an explicit JSON DAG, for example:
 ```
 
 `ctxp workflow workflow.json` validates and previews the execution order. Add `--execute` to run it in a trusted clean Git project. Nodes run sequentially, sharing the working tree; no parallel writers, commits or pushes. Checkpoints in `.ai-context/workflows/` store successful nodes, usage, and a fingerprint of HEAD/index/tracked changes and nonignored untracked files. `--execute --resume` skips passed nodes if the spec and tree still match; `--retry-failed` explicitly allows retry of a failed node. Interrupted in-flight nodes are not automatically replayed. A stale lock requires manual inspection. Optional total token budget gates node starts and repair/review calls; provider-omitted tokens and ignored files are not covered. This is a CLI MVP, not autonomous decomposition or distributed scheduling.
+
+
+### Reproducible offline benchmark
+
+Compare initial bundle generation against a fixed baseline checkout using `python benchmarks/compare_bundles.py --baseline-tree /path/to/baseline --repeats 5 --output benchmark.json`. Both versions query the same repo snapshot and a fixed synthetic fixture; execution order alternates. The report includes estimated bundle tokens, median preparation latency, and minimum recall of predeclared target file hints. The benchmark does not invoke a model, measure agent usage, or prove task correctness. The cross-platform CI runs this comparison once on Linux/Python 3.12.
