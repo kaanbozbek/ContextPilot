@@ -42,6 +42,20 @@ class AdaptiveContextTests(unittest.TestCase):
             self.assertEqual(rank_files(Path("."), 'Change message "Nothing here"', limit=1),
                              ["exact.py"])
 
+    def test_filename_evidence_survives_text_match_cap(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "storage.py").write_text("def persist(): pass\n", encoding="utf-8")
+            (root / "metrics.py").write_text("def measure(): pass\n", encoding="utf-8")
+            for i in range(30):
+                (root / f"noise{i}.py").write_text("# storage metrics\n", encoding="utf-8")
+            def search(root, query, limit=60):
+                return SearchResult(query=query, matches=[
+                    SearchMatch(f"noise{i}.py", 1, query) for i in range(30)])
+            with patch("contextpilot.ranking.smart_search", side_effect=search):
+                ranked = rank_files(root, "Refactor storage and metrics", limit=3)
+            self.assertTrue({"storage.py", "metrics.py"} <= set(ranked))
+
     def test_fast_bundle_uses_small_scope(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
