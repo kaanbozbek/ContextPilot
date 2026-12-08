@@ -69,7 +69,7 @@ def run_checks(root: Path, paths: list[str]) -> list[dict]:
     return results
 
 
-def run_agent(root: Path, task: str, agent: str, execute: bool, check: bool) -> int:
+def run_agent(root: Path, task: str, agent: str, execute: bool, check: bool, review: bool = False) -> int:
     root = root.resolve()
     if not task.strip():
         log_error("Task is required.")
@@ -96,14 +96,28 @@ def run_agent(root: Path, task: str, agent: str, execute: bool, check: bool) -> 
     try:
         result = subprocess.run(agent_command(executable, agent), cwd=root, input=prompt,
                                 text=True, encoding="utf-8", errors="replace",
-                                stdout=subprocess.PIPE)
-    except OSError as exc:
-        log_error(f"Could not start {agent}: {exc}")
+                                stdout=subprocess.PIPE, timeout=1800)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        log_error(f"Agent failed to complete: {exc}")
         return 2
     print(result.stdout)
     paths = changed_paths(root)
     checks = run_checks(root, paths) if check and result.returncode == 0 else []
-    telemetry = {"timestamp": datetime.now(timezone.utc).isoformat(), "agent": agent,
+    from .specialists import select_specialist, run_review
+    import uuid
+    role = select_specialist(task) if review else None
+    review_data = {"requested": review, "role": role, "status": "skipped", "usage": {}}
+    if role and paths and result.returncode == 0:
+        try:
+            reviewed = run_review(root, executable, agent, task, paths, role)
+            print(f"\nSpecialist review ({role}):\n{reviewed.stdout}")
+            review_data.update(status="completed" if reviewed.returncode == 0 else "failed",
+                               usage=parse_usage(agent, reviewed.stdout))
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            review_data["status"] = "error"
+            log_error(f"Specialist review did not complete: {exc}")
+    telemetry = {"run_id": str(uuid.uuid4()), "review": review_data,
+                 "timestamp": datetime.now(timezone.utc).isoformat(), "agent": agent,
                  "mode": classify_intent(task)["mode"], "duration_seconds": round(time.monotonic()-started, 2),
                  "agent_exit_code": result.returncode, "usage": parse_usage(agent, result.stdout),
                  "changed_files_count": len(paths), "checks": checks, "checks_requested": check}
@@ -112,7 +126,7 @@ def run_agent(root: Path, task: str, agent: str, execute: bool, check: bool) -> 
     with (log_dir / "agent-usage.jsonl").open("a", encoding="utf-8") as stream:
         stream.write(json.dumps(telemetry, ensure_ascii=False) + "\n")
     print(json.dumps(telemetry, indent=2))
-    if result.returncode:
+    if result.returncode or review_data["status"] in ("failed", "error"):
         return 1
     if check and (not checks or any(c["status"] != "passed" for c in checks)):
         log_error("No complete successful automated check set; inspect results.")

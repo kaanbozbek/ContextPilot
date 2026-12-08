@@ -134,7 +134,9 @@ def build_state(root: Path, engine: WatchEngine) -> dict:
     bundles_dir = ai_dir / "bundles"
     bundles = sorted(p.name for p in bundles_dir.glob("*.md")) if bundles_dir.is_dir() else []
 
+    from .learning import summarize_usage
     return {
+        "agent_observability": summarize_usage(root),
         "version": engine.last_fingerprint,
         "project_root": str(root),
         "project_name": root.name,

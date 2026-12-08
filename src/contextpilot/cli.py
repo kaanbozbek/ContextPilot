@@ -98,6 +98,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_run.add_argument("description")
     p_run.add_argument("--agent", choices=["codex", "claude"], default="codex")
     p_run.add_argument("--execute", action="store_true", help="Explicitly invoke the local agent.")
+    p_run.add_argument("--review", action="store_true", help="Allow one additional read-only specialist for non-trivial tasks; uses extra tokens.")
+    sub.add_parser("ui", help="Open the native project manager with a folder picker.")
     p_run.add_argument("--check", action="store_true", help="Run detected checks after execution; trusted projects only.")
     p_run.add_argument("path", nargs="?", default=".")
 
@@ -256,6 +258,10 @@ def main(argv: list[str] | None = None) -> int:
 
     command = args.command
 
+    if command == "ui":
+        from .desktop import main as desktop_main
+        return desktop_main()
+
     if command == "mcp":
         try:
             from .mcp_server import run_mcp_server
@@ -298,7 +304,7 @@ def main(argv: list[str] | None = None) -> int:
             return run_task_command(path, args.description, args.profile)
         elif command == "run":
             from .orchestrator import run_agent
-            return run_agent(detect_repo_root(path), args.description, args.agent, args.execute, args.check)
+            return run_agent(detect_repo_root(path), args.description, args.agent, args.execute, args.check, args.review)
         elif command == "run-log":
             from .task import run_run_log_command
             return run_run_log_command(path, args.description)

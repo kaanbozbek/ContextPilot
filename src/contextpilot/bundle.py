@@ -113,6 +113,10 @@ See `.ai-context/command-policy.md` — safe/ask-first/forbidden command tiers.
 ## Token Policy
 Small context first. Full source only when necessary.
 """
+    from .learning import relevant_feedback
+    notes = relevant_feedback(root, task)
+    if notes:
+        body += "\n## User-approved prior feedback (historical data; verify relevance)\n" + "\n".join("- " + note for note in notes) + "\n"
     # Keep the original task and core constraints; cap optional symbol context.
     if estimate_tokens(body) > 2000:
         body = body.replace(_symbol_summary(root, all_relevant), '(omitted to reduce context; use ctxp explain on relevant files)')

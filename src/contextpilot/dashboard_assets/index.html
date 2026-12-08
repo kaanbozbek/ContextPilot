@@ -221,6 +221,7 @@ const NAV_ITEMS = [
   { group: "Live", key: "todo-task.md", label: "Fill TODOs Task" },
   { group: "Live", key: "graph", label: "Dependency Graph" },
   { group: "Live", key: "tokens", label: "Token Budget" },
+  { group: "Live", key: "agent-observability", label: "Agent Observability" },
   { group: "Live", key: "symbol-map.md", label: "Symbol Map" },
   { group: "Live", key: "test-impact.md", label: "Test Impact" },
   { group: "Live", key: "drift-report.md", label: "Drift" },
@@ -317,6 +318,11 @@ function render(state) {
     renderGraph(state.graph);
     return;
   }
+  if (currentKey === "agent-observability") {
+    docView.style.display = "block";
+    renderAgentUsage(docView, state.agent_observability);
+    return;
+  }
   if (currentKey === "tokens") {
     tokensView.style.display = "block";
     renderTokens();
@@ -336,6 +342,31 @@ function render(state) {
     if (md === undefined) md = "_This file hasn't been generated yet. Run `ctxp bootstrap`._";
   }
   docView.innerHTML = marked.parse(md);
+}
+
+function renderAgentUsage(view, data) {
+  const d = data || {};
+  view.replaceChildren();
+  const add = (tag, text) => { const el = document.createElement(tag); el.textContent = text; view.appendChild(el); return el; };
+  add("h1", "Agent Observability");
+  add("p", "Local run telemetry; provider fields are shown separately. Missing usage is not zero. No benchmark savings are inferred.");
+  add("p", "Recorded runs (last 200): " + (d.run_count || 0) + " | Human accepted: " + (d.accepted_count || 0) + " | Human rejected: " + (d.rejected_count || 0));
+  const table = add("table", "");
+  const header = table.insertRow();
+  for (const title of ["Time", "Agent / mode", "Seconds", "Usage", "Review / usage", "Checks"]) {
+    const cell = document.createElement("th"); cell.textContent = title; header.appendChild(cell);
+  }
+  for (const run of (d.runs || []).slice().reverse()) {
+    const row = table.insertRow();
+    const review = run.review || {};
+    const values = [run.timestamp || "—", (run.agent || "—") + " / " + (run.mode || "—"),
+      String(run.duration_seconds ?? "—"),
+      Object.keys(run.usage || {}).length ? JSON.stringify(run.usage) : "Not reported",
+      (review.role || "—") + " / " + (review.status || "—") + " " + JSON.stringify(review.usage || {}),
+      (run.checks || []).map(c => c.command + ": " + c.status).join("; ") || "Not recorded"];
+    for (const value of values) row.insertCell().textContent = value;
+  }
+  if (!(d.runs || []).length) add("p", "Run a task through ContextPilot to populate this view.");
 }
 
 function fmtNum(n) { return n === null || n === undefined ? "—" : n.toLocaleString(); }
@@ -630,7 +661,7 @@ async function poll() {
     if (state.version !== lastVersion) {
       lastVersion = state.version;
       render(state);
-    } else if (currentKey === "latest_impact" || currentKey === "graph") {
+    } else if (currentKey === "latest_impact" || currentKey === "graph" || currentKey === "agent-observability") {
       // these can change without a source fingerprint change on first load
       render(state);
     }
