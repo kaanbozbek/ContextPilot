@@ -402,14 +402,23 @@ function paintTokens(r) {
       <div class="token-track"><div class="token-fill ${cls}" style="width:${Math.max(2, value / maxVal * 100)}%"></div></div>
     </div>`;
 
-  let html = "<h1>Token Savings</h1>";
+  let html = "<h1>Context Size &amp; Measured Savings</h1>";
+  const m = r.measured;
+  if (m) {
+    const word = m.saving_pct >= 0 ? "fewer" : "more";
+    html += `<div class="token-reduction">${Math.abs(m.saving_pct)}% ${word} agent tokens than a plain agent</div>`;
+    html += `<div class="token-note">Measured by <code>ctxp benchmark</code>: average total tokens per run (incl. subagents and cache reads), ${m.tasks.length} task(s): ` +
+      m.tasks.map(t => `<code>${t.task_id}</code> ${fmtNum(t.plain_avg)} → ${fmtNum(t.ctxp_avg)} (${t.saving_pct > 0 ? "+" : ""}${t.saving_pct}% saved)`).join(", ") + `.</div>`;
+  } else {
+    html += `<div class="token-note">No measured savings yet. Run <code>ctxp benchmark</code> to compare a plain agent with <code>ctxp run</code> on your own tasks. The bars below compare sizes only.</div>`;
+  }
   html += bar("raw", "Whole repo (raw, all text files)", raw, `${r.raw_repo.files} files`);
   html += bar("repomix", "Whole repo via Repomix (compressed)", rpx);
   html += bar("ctxpilot", "Typical single task (Overview + one module + latest-impact)", typical, typicalLabel);
   html += bar("ctxpilot", "Full .ai-context package (everything generated)", full, "reference ceiling, rarely all read at once");
 
   if (r.reduction_typical_vs_raw_repo_pct !== null) {
-    html += `<div class="token-reduction">${r.reduction_typical_vs_raw_repo_pct}% smaller than the raw repo</div>`;
+    html += `<div class="token-reduction" style="font-size:15px;color:var(--muted);font-weight:500">Task context is ${r.reduction_typical_vs_raw_repo_pct}% smaller than the raw repo (size ratio, not measured savings)</div>`;
   }
   if (r.reduction_typical_vs_repomix_pct !== null) {
     html += `<div class="token-reduction" style="font-size:15px;color:var(--muted);font-weight:500">(${r.reduction_typical_vs_repomix_pct}% smaller than the Repomix pack)</div>`;

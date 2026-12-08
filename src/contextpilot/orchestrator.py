@@ -15,6 +15,13 @@ from .test_impact import detect_test_commands
 from .runview import agent_message
 
 
+# Short reports and focused exploration are where most of the token savings come from.
+REPORT_RULE = ("Do not spawn subagents for small tasks. End with a short plain report (under 150 words): "
+               "files changed, what changed, checks run and their result. No tables or headings unless asked. "
+               "If you need a decision from the user, end with one clear question; they can reply and you "
+               "will continue this session.")
+
+
 def agent_command(executable: str, agent: str, resume: str | None = None) -> list[str]:
     """`resume` continues an earlier agent session (Claude session id /
     Codex thread id) so the user can answer the agent's question."""
@@ -103,12 +110,11 @@ def run_agent(root: Path, task: str, agent: str, execute: bool, check: bool, rev
         return 2
     if resume:
         prompt = ("The user replied to your last message. Continue the same task in this project. "
-                  "Do not commit or push. Report checks honestly.\n\nUser reply:\n" + task)
+                  "Do not commit or push. " + REPORT_RULE + "\n\nUser reply:\n" + task)
     else:
-        prompt = ("The fresh ContextPilot bundle is already provided below. Do not regenerate it. "
-                  "Use it as retrieval hints, verify actual code and user intent, preserve unrelated behavior. "
-                  "Do not commit or push. Report checks honestly. If you need a decision from the user, finish "
-                  "with one clear question; the user can reply and you will continue this session.\n\n" + bundle)
+        prompt = ("The ContextPilot bundle below already did the search. Start from its exact matches and "
+                  "likely files; widen the search only if they are not enough. Verify code before editing, "
+                  "preserve unrelated behavior, do not commit or push. " + REPORT_RULE + "\n\n" + bundle)
     started = time.monotonic()
     try:
         result = subprocess.run(agent_command(executable, agent, resume), cwd=root, input=prompt,
@@ -141,7 +147,8 @@ def run_agent(root: Path, task: str, agent: str, execute: bool, check: bool, rev
                  "kind": "reply" if resume else "task", "resumed_from": resume,
                  "session_id": message["session_id"] or resume,
                  "permission_denials": [d["tool"] for d in message["denials"]][:20],
-                 "cost_usd": message["cost_usd"], "changed_files": paths[:100],
+                 "total_tokens": message["total_tokens"], "num_turns": message["num_turns"],
+                 "changed_files": paths[:100],
                  "timestamp": datetime.now(timezone.utc).isoformat(), "agent": agent,
                  "mode": classify_intent(task)["mode"], "duration_seconds": round(time.monotonic()-started, 2),
                  "agent_exit_code": result.returncode, "usage": parse_usage(agent, result.stdout),
