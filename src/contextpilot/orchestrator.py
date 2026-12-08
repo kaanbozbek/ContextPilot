@@ -13,6 +13,7 @@ from .intent import classify_intent
 from .impact import classify_changed_files
 from .test_impact import detect_test_commands
 from .runview import agent_message
+from .usage_budget import TokenBudget
 from .repair import (MAX_REPAIRS, check_state, combine_usage, failure_signature,
                      public_checks, repair_prompt, stop_reason)
 
@@ -104,8 +105,13 @@ def run_checks(root: Path, paths: list[str], commands: list[str] | None = None,
 
 
 def run_agent(root: Path, task: str, agent: str, execute: bool, check: bool, review: bool = False,
-              resume: str | None = None, repair: int = 0) -> int:
+              resume: str | None = None, repair: int = 0, token_budget: int | None = None) -> int:
     root = root.resolve()
+    if token_budget is not None and (not isinstance(token_budget, int)
+                                     or isinstance(token_budget, bool) or token_budget <= 0):
+        log_error("Token budget must be a positive integer.")
+        return 2
+    budget = TokenBudget(agent, token_budget)
     if not isinstance(repair, int) or isinstance(repair, bool) or not 0 <= repair <= MAX_REPAIRS:
         log_error(f"Repair attempts must be between 0 and {MAX_REPAIRS}.")
         return 2
@@ -120,6 +126,9 @@ def run_agent(root: Path, task: str, agent: str, execute: bool, check: bool, rev
         execute = True  # a reply always goes to the running agent session
     bundle = "" if resume else build_bundle(root, task, "auto")
     if not execute:
+        if token_budget is not None:
+            log_error("Token budget requires --execute or --resume.")
+            return 2
         print(bundle)
         log_info("Preparation only. Add --execute to invoke the selected agent.")
         return 0
@@ -153,6 +162,7 @@ def run_agent(root: Path, task: str, agent: str, execute: bool, check: bool, rev
     paths = changed_paths(root)
     message = agent_message(result.stdout)
     usage_records = [parse_usage(agent, result.stdout)]
+    budget.record("initial", usage_records[0])
     costs = [message["cost_usd"]]
     denials = [d["tool"] for d in message["denials"]]
     session = message.get("session_id") or resume
@@ -172,6 +182,10 @@ def run_agent(root: Path, task: str, agent: str, execute: bool, check: bool, rev
                 if reason:
                     repair_data["status"] = reason
                     break
+                budget_reason = budget.block_reason("repair")
+                if budget_reason:
+                    repair_data["status"] = budget_reason
+                    break
                 seen.add(failure_signature(checks))
                 repair_data["attempted"] += 1
                 log_info(f"Repair attempt {repair_data['attempted']}/{repair}")
@@ -182,10 +196,14 @@ def run_agent(root: Path, task: str, agent: str, execute: bool, check: bool, rev
                 except (OSError, subprocess.TimeoutExpired) as exc:
                     log_error(f"Repair invocation failed: {exc}")
                     repair_data["status"] = "agent_error"
+                    budget.record("repair", {})
+                    paths = changed_paths(root)
+                    checks = []
                     break
                 message = agent_message(result.stdout)
                 session = message.get("session_id") or session
                 usage_records.append(parse_usage(agent, result.stdout))
+                budget.record("repair", usage_records[-1])
                 costs.append(message["cost_usd"])
                 denials.extend(d["tool"] for d in message["denials"])
                 paths = changed_paths(root)
@@ -205,19 +223,29 @@ def run_agent(root: Path, task: str, agent: str, execute: bool, check: bool, rev
     import uuid
     role = select_specialist(task) if review else None
     review_data = {"requested": review, "role": role, "status": "skipped", "usage": {}}
-    if role and paths and result.returncode == 0 and (not repair or repair_data["status"] == "passed"):
+    review_eligible = bool(role and paths and result.returncode == 0
+                           and (not repair or repair_data["status"] == "passed"))
+    review_blocked = budget.block_reason("review") if review_eligible else None
+    if review_blocked:
+        review_data["status"] = review_blocked
+        log_info(f"Specialist review skipped: {review_blocked}")
+    if review_eligible and not review_blocked:
         try:
             reviewed = run_review(root, executable, agent, task, paths, role)
             print(f"\nSpecialist review ({role}):\n{reviewed.stdout}")
             review_message = agent_message(reviewed.stdout)
+            review_usage = parse_usage(agent, reviewed.stdout)
+            budget.record("review", review_usage)
             review_data.update(status="completed" if reviewed.returncode == 0 else "failed",
-                               usage=parse_usage(agent, reviewed.stdout),
+                               usage=review_usage,
                                text=(review_message["text"] if review_message["parsed"] else reviewed.stdout)[-6000:])
         except (OSError, subprocess.TimeoutExpired) as exc:
             review_data["status"] = "error"
+            budget.record("review", {})
             log_error(f"Specialist review did not complete: {exc}")
     telemetry = {"run_id": str(uuid.uuid4()), "review": review_data,
-                 "repair": repair_data, "usage_complete": len(usage_records) == repair_data["attempted"] + 1 and all(bool(u) for u in usage_records),
+                 "token_budget": budget.report(),
+                 "repair": repair_data, "usage_complete": budget.complete,
                  "attempt_usage": usage_records,
                  "task": task[:500], "summary": message["text"][:8000],
                  "kind": "reply" if resume else "task", "resumed_from": resume,
@@ -236,6 +264,9 @@ def run_agent(root: Path, task: str, agent: str, execute: bool, check: bool, rev
     if result.returncode or review_data["status"] in ("failed", "error"):
         return 1
     if repair and repair_data["status"] != "passed":
+        return 1
+    if token_budget is not None and (budget.blocked or budget.state() in ("exceeded", "usage_unavailable")):
+        log_error(f"Token budget status: {budget.state()}; inspect recorded usage and blocked stages.")
         return 1
     if check and (not checks or any(c["status"] != "passed" for c in checks)):
         log_error("No complete successful automated check set; inspect results.")

@@ -115,8 +115,9 @@ def _duration(seconds) -> str:
 
 
 def _tokens(usage: dict) -> int | None:
+    # Codex cached_input_tokens is already included in input_tokens.
     values = [usage.get(k) for k in ("input_tokens", "cache_creation_input_tokens",
-                                     "cache_read_input_tokens", "cached_input_tokens")]
+                                     "cache_read_input_tokens")]
     total = sum(v for v in values if isinstance(v, int))
     return total if any(isinstance(v, int) for v in values) else None
 
@@ -443,6 +444,7 @@ def main() -> int:
     check = tk.BooleanVar(value=bool(prefs.get("check", True)))
     review = tk.BooleanVar(value=bool(prefs.get("review", False)))
     repair = tk.BooleanVar(value=False)  # opt in again for every new desktop session
+    token_budget = tk.StringVar(value="")
     events: queue.Queue = queue.Queue()
     state = {"busy": False, "proc": None, "started": 0.0, "changes": [], "page": "task", "stopped": False,
              "current": None, "review": ""}
@@ -572,6 +574,10 @@ def main() -> int:
     task_buttons.grid(row=4, column=0, sticky="ew", pady=(px(18), 0))
     ttk.Checkbutton(task_buttons, text="Auto-repair (up to 2 retries, extra tokens)",
                     variable=repair).pack(side="right", padx=(px(8), 0))
+    budget_row = ttk.Frame(task_page)
+    budget_row.grid(row=6, column=0, sticky="ew", pady=(px(10), 0))
+    ttk.Label(budget_row, text="Per-run token budget (optional, between calls)").pack(side="left")
+    ttk.Entry(budget_row, textvariable=token_budget, width=12).pack(side="left", padx=(px(8), 0))
     ttk.Label(task_page, text=("Prepare context only builds the bundle — nothing changes. Run agent lets the "
                                "agent edit project files; ContextPilot never commits or pushes. Review every "
                                "change under Result → Changes.   Ctrl+Enter runs the agent."),
@@ -882,7 +888,10 @@ def main() -> int:
             result_tabs.tab(review_frame, text="Review ●")
         else:
             reason = {"skipped": "Specialist review was not requested, or the task was too small to need one.",
-                      "failed": "The reviewer ran but failed.", "error": "The reviewer did not complete."}
+                      "failed": "The reviewer ran but failed.", "error": "The reviewer did not complete.",
+                      "token_budget_exhausted": "Review blocked: token budget exhausted.",
+                      "token_budget_exceeded": "Review blocked: token budget exceeded.",
+                      "token_budget_usage_unavailable": "Review blocked: usage unavailable."}
             write(review_text, [("No review\n", ("h1",)),
                                 (reason.get(data.get("status"), "Enable “Specialist review” on New task to get "
                                                                 "a read-only second opinion."), ("muted",))])
@@ -902,6 +911,11 @@ def main() -> int:
         repair_info = record.get("repair") or {}
         if repair_info.get("requested"):
             note += f"  Repair: {repair_info.get('attempted', 0)}/{repair_info['requested']} retries; {repair_info.get('status', '?')}."
+        budget_info = record.get("token_budget") or {}
+        if budget_info.get("limit") is not None:
+            note += f"  Token budget: {budget_info.get('known_tokens', 0):,}/{budget_info['limit']:,}; {budget_info.get('status', '?')}."
+            if not budget_info.get("complete"):
+                note += " Usage incomplete."
         checks_note.configure(text=note)
         set_metric("checks", label, tone if tone != "muted" else None)
 
@@ -1160,6 +1174,16 @@ def main() -> int:
         args = ["run", description, "--agent", agent.get()]
         title = (description[:70] + "…") if len(description) > 70 else description
         if execute:
+            raw_budget = token_budget.get().strip()
+            if raw_budget:
+                try:
+                    budget_value = int(raw_budget)
+                    if budget_value <= 0:
+                        raise ValueError
+                except ValueError:
+                    messagebox.showwarning("Token budget", "Enter a positive integer or leave the budget blank.", parent=app)
+                    return
+                args.extend(["--token-budget", str(budget_value)])
             info = project_state(root)
             if info["git"] in ("none", "no-commits"):
                 messagebox.showwarning("Git required", "Running an agent needs a git repository with at least one "
@@ -1173,7 +1197,8 @@ def main() -> int:
             if not messagebox.askyesno("Run agent", f"Run {agent.get().capitalize()} in {root.name}?\n\nIt can edit "
                                        "project files (nothing is committed). Usage limits apply."
                                        + ("\nProject checks run afterwards." if check.get() or repair.get() else "")
-                                       + ("\nAuto-repair can invoke the agent twice more on failing checks." if repair.get() else ""), parent=app):
+                                       + ("\nAuto-repair can invoke the agent twice more on failing checks." if repair.get() else "")
+                                       + ("\nThe token budget stops additional calls only; an active call may exceed it." if raw_budget else ""), parent=app):
                 return
             args.append("--execute")
             if check.get():

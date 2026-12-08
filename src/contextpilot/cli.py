@@ -105,6 +105,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_run.add_argument("--check", action="store_true", help="Run detected checks after execution; trusted projects only.")
     p_run.add_argument("--repair", type=int, choices=range(4), default=0, metavar="N",
                        help="Opt in to up to N automatic repair attempts (1–3); requires --execute, implies --check, trusted projects only.")
+    p_run.add_argument("--token-budget", type=int, default=None, metavar="TOKENS",
+                       help="Stop additional agent calls when reported usage reaches the per-run budget; not a live provider cap.")
     p_run.add_argument("--resume", metavar="SESSION_ID", default=None,
                        help="Send the description as a reply to an earlier agent session (implies --execute).")
     p_run.add_argument("path", nargs="?", default=".")
@@ -316,7 +318,7 @@ def main(argv: list[str] | None = None) -> int:
         elif command == "run":
             from .orchestrator import run_agent
             return run_agent(detect_repo_root(path), args.description, args.agent, args.execute, args.check, args.review,
-                             resume=args.resume, repair=args.repair)
+                             resume=args.resume, repair=args.repair, token_budget=args.token_budget)
         elif command == "run-log":
             from .task import run_run_log_command
             return run_run_log_command(path, args.description)
