@@ -134,7 +134,9 @@ def build_state(root: Path, engine: WatchEngine) -> dict:
     bundles_dir = ai_dir / "bundles"
     bundles = sorted(p.name for p in bundles_dir.glob("*.md")) if bundles_dir.is_dir() else []
 
+    from .learning import summarize_usage
     return {
+        "agent_observability": summarize_usage(root),
         "version": engine.last_fingerprint,
         "project_root": str(root),
         "project_name": root.name,
@@ -272,6 +274,9 @@ class DashboardServer:
 # ---------------------------------------------------------------------------
 
 def _is_process_alive(pid: int) -> bool:
+    if os.name == 'nt':
+        # os.kill(pid, 0) is destructive on Windows; background mode is disabled there.
+        return False
     try:
         os.kill(pid, 0)
         return True
@@ -317,6 +322,11 @@ def run_dashboard(root: Path, host: str, port: int, interval: float,
                    foreground: bool = False, stop: bool = False) -> int:
     load_project_config(root)
 
+    if os.name == 'nt':
+        if stop:
+            log_warn('Windows dashboard runs in foreground; stop it with Ctrl+C.')
+            return 0
+        foreground = True
     if stop:
         return stop_background_dashboard()
 

@@ -119,10 +119,12 @@ def compute_token_report(root: Path) -> dict:
     largest_module_name, largest_module_text = max(
         module_texts.items(), key=lambda kv: len(kv[1]), default=(None, "")
     )
-    typical_text = core_text + largest_module_text
+    bundle = _read(ai_dir, "current-bundle.md")
+    typical_text = bundle or (core_text + largest_module_text)
     typical_chars = len(typical_text)
     typical_tokens_est = round(typical_chars / CHARS_PER_TOKEN)
-    typical_tokens_exact = count_tokens_exact(typical_text) if typical_text else None
+    import os
+    typical_tokens_exact = count_tokens_exact(typical_text) if typical_text and os.environ.get("CONTEXTPILOT_REMOTE_TOKEN_COUNT") == "1" else None
 
     # "Full package": every doc summed — the ceiling, e.g. if you deliberately
     # read everything we generated (onboarding, audit), not a single task.
@@ -144,7 +146,7 @@ def compute_token_report(root: Path) -> dict:
             "chars": typical_chars,
             "tokens_est": typical_tokens_est,
             "tokens_exact": typical_tokens_exact,
-            "includes": CORE_DOCS + ([f"modules/{largest_module_name.split('/')[-1]}"] if largest_module_name else []),
+            "includes": ["current-bundle.md"] if bundle else CORE_DOCS + ([f"modules/{largest_module_name.split('/')[-1]}"] if largest_module_name else []),
         },
         "contextpilot_full": {"chars": full_chars, "tokens_est": full_tokens_est, "includes": _DOC_FILES},
         "reduction_typical_vs_raw_repo_pct": reduction(raw_tokens, typical_shown),
@@ -172,14 +174,14 @@ def run_tokens_command(root: Path) -> int:
     typ = report["contextpilot_typical"]
     label = "exact" if typ["tokens_exact"] is not None else "estimated, ~4 chars/token"
     shown = typ["tokens_exact"] if typ["tokens_exact"] is not None else typ["tokens_est"]
-    print(f"\nTypical single task (what AGENTS.md actually says to read): {shown:,} tokens ({label})")
+    print(f"\nEstimated initial task context (not actual agent usage): {shown:,} tokens ({label})")
     print(f"  = {' + '.join(typ['includes'])}")
 
     full = report["contextpilot_full"]
     print(f"\nFull .ai-context package (everything generated, e.g. onboarding): ~{full['tokens_est']:,} tokens ({full['chars']:,} chars)")
 
     if not report["exact_count_available"]:
-        log_info("\nSet ANTHROPIC_API_KEY for an exact count (real Claude tokenizer) instead of the ~4 chars/token estimate.")
+        log_info("\nSet CONTEXTPILOT_REMOTE_TOKEN_COUNT=1 and ANTHROPIC_API_KEY to opt in to external token counting (real Claude tokenizer) instead of the ~4 chars/token estimate.")
 
     print()
     for label, key in [

@@ -32,8 +32,12 @@ python3 -m build --wheel
 pip install dist/contextpilot-*-py3-none-any.whl
 ```
 
-Requires Python 3.8+. Both `ctxp` and `contextpilot` are installed as
+Requires Python 3.10+. Both `ctxp` and `contextpilot` are installed as
 identical aliases for the same binary — use whichever you prefer.
+
+## Windows
+
+Native Windows PowerShell setup, Codex and Claude Code integration, and known limitations: [Windows guide](docs/WINDOWS.md). Core commands do not require Graphify or Repomix.
 
 ## Quick start
 
@@ -101,7 +105,15 @@ ctxp pr-summary
 | `ctxp mcp-config [--print] [--write-template]` | Prints or writes MCP config templates for each tool. |
 | `ctxp mcp` | Runs an MCP server (stdio) exposing ContextPilot data — 20 tools, see `.ai-context/MCP_USAGE.md`. |
 
-### Dashboard
+### Native desktop UI
+
+Run `ctxp-ui` (or `ctxp ui`) to browse local folders, initialize projects, prepare and run tasks, view usage and approve feedback. See [Desktop project manager](docs/DESKTOP.md). Optional specialist review uses one extra read-only agent only for non-trivial tasks.
+
+## Experimental agent runner
+
+See [Agent workflow](docs/AGENT_WORKFLOW.md) for opt-in Codex/Claude CLI execution and usage telemetry. `ctxp run` prepares only unless `--execute` is supplied.
+
+## Dashboard
 
 | Command | Purpose |
 |---|---|
@@ -136,7 +148,7 @@ inspect info panel with a clickable neighbor list — modeled on Graphify's
 own `graph.html` viewer. Only well-connected nodes are labeled by default
 (hover reveals any label) so dense graphs stay readable.
 
-## Measuring actual token savings
+## Estimating context size (not actual agent usage)
 
 ```bash
 ctxp budget      # per-file breakdown + warnings, writes token-report.md
@@ -145,15 +157,13 @@ ctxp tokens      # whole-repo vs Repomix vs .ai-context comparison
 
 `ctxp tokens` reports two `.ai-context` numbers, not one:
 - **Typical single task**: `00_PROJECT_OVERVIEW.md` + `latest-impact.md` +
-  the largest module doc — what `AGENTS.md`'s "Before Coding" section
-  actually tells an agent to read. This is the number that matters
-  day-to-day.
+  the largest module doc — an illustrative legacy context-size estimate, not a measurement of agent usage.
 - **Full package**: every doc summed — the ceiling if something reads
   literally everything generated (rare — onboarding/audit, not normal use).
 
 Both are compared against the whole repo read raw, and against Repomix's
-already-compressed pack. Uses a ~4 chars/token estimate by default; set
-`ANTHROPIC_API_KEY` and it calls the real `/v1/messages/count_tokens`
+already-compressed pack. Uses a ~4 chars/token estimate by default; opt in with `CONTEXTPILOT_REMOTE_TOKEN_COUNT=1` and set
+`ANTHROPIC_API_KEY` to allow it to call the real `/v1/messages/count_tokens`
 endpoint for an exact count instead (plain stdlib HTTP, silently falls
 back to the estimate if the key is missing or the call fails).
 

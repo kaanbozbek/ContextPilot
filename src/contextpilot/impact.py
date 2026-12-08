@@ -29,7 +29,7 @@ _IMPACT_RULES: list[tuple[re.Pattern, list[str]]] = [
     ]),
 ]
 
-_WORD_RE = re.compile(r"[A-Za-z0-9]+")
+_WORD_RE = re.compile(r"[^\W_]+", re.UNICODE)
 
 
 def classify_changed_files(paths: list[str], root: Path | None = None) -> dict[str, list[str]]:
@@ -67,7 +67,7 @@ def suggest_search_terms(task_description: str) -> list[str]:
     add(" ".join(words))
     add("_".join(w.lower() for w in words))
     add("".join(w.capitalize() for w in words))
-    for w in words:
-        if len(w) > 2:
-            add(w.lower())
+    from .intent import technical_terms
+    for term in technical_terms(task_description):
+        add(term)
     return terms

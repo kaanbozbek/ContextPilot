@@ -89,10 +89,19 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_task = sub.add_parser("task", help="Generate .ai-context/current-task.md scoped to a task description.")
     p_task.add_argument("description", help="Short task description, e.g. \"add health score history chart\".")
-    p_task.add_argument("--profile", default="default", help="Context profile to use (see .ai-context/profiles.yaml). Default: default.")
+    p_task.add_argument("--profile", default="auto", help="Context profile to use (see .ai-context/profiles.yaml). Default: default.")
     p_task.add_argument("path", nargs="?", default=".", help="Project directory (default: current directory).")
     p_task.add_argument("-q", "--quiet", action="store_true", help="Suppress informational output.")
     p_task.add_argument("--dry-run", action="store_true", help="Show what would happen; do not write anything.")
+
+    p_run = sub.add_parser("run", help="Prepare a task or invoke the local Codex/Claude CLI.")
+    p_run.add_argument("description")
+    p_run.add_argument("--agent", choices=["codex", "claude"], default="codex")
+    p_run.add_argument("--execute", action="store_true", help="Explicitly invoke the local agent.")
+    p_run.add_argument("--review", action="store_true", help="Allow one additional read-only specialist for non-trivial tasks; uses extra tokens.")
+    sub.add_parser("ui", help="Open the native project manager with a folder picker.")
+    p_run.add_argument("--check", action="store_true", help="Run detected checks after execution; trusted projects only.")
+    p_run.add_argument("path", nargs="?", default=".")
 
     p_runlog = sub.add_parser("run-log", help="Append a short agent-run record to .ai-context/runs/.")
     p_runlog.add_argument("description", help="Short task description for this run.")
@@ -137,7 +146,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_bundle = sub.add_parser("bundle", help="Create one compact, paste-ready task context bundle.")
     p_bundle.add_argument("description", nargs="?", help="Task description. Omit with --latest to reuse current-task.md.")
-    p_bundle.add_argument("--profile", default="default", help="Context profile to use. Default: default.")
+    p_bundle.add_argument("--profile", default="auto", help="Context profile to use. Default: default.")
     p_bundle.add_argument("--latest", action="store_true", help="Regenerate the bundle from the existing current-task.md instead of a new description.")
     p_bundle.add_argument("path", nargs="?", default=".", help="Project directory (default: current directory).")
     p_bundle.add_argument("--dry-run", action="store_true", help="Show what would happen; do not write anything.")
@@ -240,11 +249,18 @@ def cmd_status(path: Path) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, 'reconfigure'):
+            stream.reconfigure(encoding='utf-8', errors='replace')
     parser = build_parser()
     args = parser.parse_args(argv)
     _apply_opts(args)
 
     command = args.command
+
+    if command == "ui":
+        from .desktop import main as desktop_main
+        return desktop_main()
 
     if command == "mcp":
         try:
@@ -286,6 +302,9 @@ def main(argv: list[str] | None = None) -> int:
         elif command == "task":
             from .task import run_task_command
             return run_task_command(path, args.description, args.profile)
+        elif command == "run":
+            from .orchestrator import run_agent
+            return run_agent(detect_repo_root(path), args.description, args.agent, args.execute, args.check, args.review)
         elif command == "run-log":
             from .task import run_run_log_command
             return run_run_log_command(path, args.description)
