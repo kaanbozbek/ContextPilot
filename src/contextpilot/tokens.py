@@ -154,7 +154,50 @@ def compute_token_report(root: Path) -> dict:
         "reduction_full_vs_raw_repo_pct": reduction(raw_tokens, full_tokens_est),
         "reduction_full_vs_repomix_pct": reduction(repomix_tokens, full_tokens_est),
         "exact_count_available": typical_tokens_exact is not None,
+        "measured": measured_savings(root),
     }
+
+
+def measured_savings(root: Path) -> dict | None:
+    """Real agent token use from `ctxp benchmark` (plain agent vs `ctxp run`
+    on the same tasks), or None until a benchmark has run."""
+    import json
+    path = root / ".ai-context" / "benchmark.jsonl"
+    if not path.is_file():
+        return None
+    rows = []
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        try:
+            rows.append(json.loads(line))
+        except ValueError:
+            continue
+    return summarize_benchmark(rows)
+
+
+def summarize_benchmark(rows: list) -> dict | None:
+    """Average total tokens per task and arm. Failed runs and tasks without
+    successful runs in both arms are left out, so the comparison stays like for like."""
+    arms: dict[str, dict[str, list[int]]] = {}
+    for row in rows:
+        tokens = row.get("total_tokens") if isinstance(row, dict) else None
+        if (not isinstance(tokens, int) or isinstance(tokens, bool) or row.get("arm") not in ("plain", "ctxp")
+                or row.get("exit_code")):
+            continue
+        arms.setdefault(str(row.get("task_id")), {}).setdefault(row["arm"], []).append(tokens)
+    tasks = []
+    for task_id, by_arm in arms.items():
+        if by_arm.get("plain") and by_arm.get("ctxp"):
+            plain = sum(by_arm["plain"]) / len(by_arm["plain"])
+            ctxp = sum(by_arm["ctxp"]) / len(by_arm["ctxp"])
+            tasks.append({"task_id": task_id, "plain_avg": round(plain), "ctxp_avg": round(ctxp),
+                          "runs": len(by_arm["plain"]) + len(by_arm["ctxp"]),
+                          "saving_pct": round((1 - ctxp / plain) * 100, 1)})
+    if not tasks:
+        return None
+    plain_total = sum(t["plain_avg"] for t in tasks)
+    ctxp_total = sum(t["ctxp_avg"] for t in tasks)
+    return {"tasks": tasks, "plain_avg_total": plain_total, "ctxp_avg_total": ctxp_total,
+            "saving_pct": round((1 - ctxp_total / plain_total) * 100, 1)}
 
 
 def run_tokens_command(root: Path) -> int:
@@ -183,16 +226,28 @@ def run_tokens_command(root: Path) -> int:
     if not report["exact_count_available"]:
         log_info("\nSet CONTEXTPILOT_REMOTE_TOKEN_COUNT=1 and ANTHROPIC_API_KEY to opt in to external token counting (real Claude tokenizer) instead of the ~4 chars/token estimate.")
 
-    print()
+    print("\nContext size compared with the repo (a size ratio, NOT measured token savings):")
     for label, key in [
-        ("Typical task vs raw repo", "reduction_typical_vs_raw_repo_pct"),
-        ("Typical task vs Repomix pack", "reduction_typical_vs_repomix_pct"),
+        ("Typical task context vs raw repo", "reduction_typical_vs_raw_repo_pct"),
+        ("Typical task context vs Repomix", "reduction_typical_vs_repomix_pct"),
         ("Full package vs raw repo", "reduction_full_vs_raw_repo_pct"),
-        ("Full package vs Repomix pack", "reduction_full_vs_repomix_pct"),
+        ("Full package vs Repomix", "reduction_full_vs_repomix_pct"),
     ]:
         val = report[key]
         if val is not None:
-            print(f"{label + ':':<30} {val}%")
+            print(f"  {label + ':':<34} {val}% smaller")
+
+    measured = report["measured"]
+    print("\nMeasured agent token use (ctxp benchmark; total tokens incl. subagents and cache):")
+    if measured:
+        for task in measured["tasks"]:
+            print(f"  {task['task_id']:<24} plain {task['plain_avg']:>9,}  ctxp {task['ctxp_avg']:>9,}  "
+                  f"{task['saving_pct']:+.1f}% saved  ({task['runs']} runs)")
+        verdict = "saved" if measured["saving_pct"] >= 0 else "MORE than plain"
+        print(f"  {'Overall':<24} plain {measured['plain_avg_total']:>9,}  ctxp {measured['ctxp_avg_total']:>9,}  "
+              f"{abs(measured['saving_pct']):.1f}% {verdict}")
+    else:
+        print("  (no benchmark yet; run `ctxp benchmark` to measure real savings on your own tasks)")
 
     log_info("\n'Typical single task' is the number that matters day-to-day — it's what AGENTS.md")
     log_info("actually tells an agent to read before coding. 'Full package' is the ceiling if")
