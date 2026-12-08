@@ -257,3 +257,8 @@ explicitly pointed it at.
 ## License
 
 MIT
+
+
+### Adaptive initial context budget
+
+`ctxp bundle` and `ctxp run` automatically choose an advisory scope using the same bilingual task router: fast (~450 estimated tokens / 3 paths), standard (~900 / 8 paths), or deep (~1,600 / 16 paths). Quoted literals are ranked before loose term matches. The budget preserves the original task and core constraints, adding complete optional entries only while they fit. Long required instructions can exceed the target and are labeled accordingly. These are initial bundle estimates, not limits on provider usage, and the agent must expand scope when actual evidence requires it.
