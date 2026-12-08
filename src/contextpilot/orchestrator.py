@@ -105,7 +105,8 @@ def run_checks(root: Path, paths: list[str], commands: list[str] | None = None,
 
 
 def run_agent(root: Path, task: str, agent: str, execute: bool, check: bool, review: bool = False,
-              resume: str | None = None, repair: int = 0, token_budget: int | None = None) -> int:
+              resume: str | None = None, repair: int = 0, token_budget: int | None = None,
+              *, _workflow: bool = False, _record_callback=None) -> int:
     root = root.resolve()
     if token_budget is not None and (not isinstance(token_budget, int)
                                      or isinstance(token_budget, bool) or token_budget <= 0):
@@ -136,7 +137,7 @@ def run_agent(root: Path, task: str, agent: str, execute: bool, check: bool, rev
         log_error("Execution requires a Git repository with an initial commit.")
         return 2
     # A reply continues the same task, so the agent's own earlier edits may be present.
-    if not resume and changed_paths(root):
+    if not resume and not _workflow and changed_paths(root):
         log_error("Commit or stash existing changes before automated execution; interactive usage is unaffected.")
         return 2
     executable = shutil.which(agent)
@@ -149,7 +150,9 @@ def run_agent(root: Path, task: str, agent: str, execute: bool, check: bool, rev
     else:
         prompt = ("The fresh ContextPilot bundle is already provided below. Do not regenerate it. "
                   "Use it as retrieval hints, verify actual code and user intent, preserve unrelated behavior. "
-                  "Do not commit or push. Report checks honestly. If you need a decision from the user, finish "
+                  "Do not commit or push. Report checks honestly. If initial context is insufficient, use ctxp expand "
+                  "with a focused query or contextpilot_expand_context via MCP; read only necessary locations. "
+                  "If you need a decision from the user, finish "
                   "with one clear question; the user can reply and you will continue this session.\n\n" + bundle)
     started = time.monotonic()
     try:
@@ -260,8 +263,10 @@ def run_agent(root: Path, task: str, agent: str, execute: bool, check: bool, rev
     log_dir.mkdir(exist_ok=True)
     with (log_dir / "agent-usage.jsonl").open("a", encoding="utf-8") as stream:
         stream.write(json.dumps(telemetry, ensure_ascii=False) + "\n")
+    if _record_callback is not None:
+        _record_callback(telemetry)
     print(json.dumps(telemetry, indent=2))
-    if result.returncode or review_data["status"] in ("failed", "error"):
+    if result.returncode or message["is_error"] or (_workflow and denials) or review_data["status"] in ("failed", "error"):
         return 1
     if repair and repair_data["status"] != "passed":
         return 1

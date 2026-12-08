@@ -111,6 +111,19 @@ def build_parser() -> argparse.ArgumentParser:
                        help="Send the description as a reply to an earlier agent session (implies --execute).")
     p_run.add_argument("path", nargs="?", default=".")
 
+    p_expand = sub.add_parser("expand", help="Find another bounded page of relevant source locations.")
+    p_expand.add_argument("query")
+    p_expand.add_argument("--path-filter", default=None)
+    p_expand.add_argument("--offset", type=int, default=0)
+    p_expand.add_argument("--limit", type=int, default=5)
+    p_expand.add_argument("--exclude", action="append", default=[])
+    p_expand.add_argument("path", nargs="?", default=".")
+    p_workflow = sub.add_parser("workflow", help="Validate or execute a sequential multi-agent DAG.")
+    p_workflow.add_argument("spec", help="JSON workflow specification")
+    p_workflow.add_argument("--execute", action="store_true")
+    p_workflow.add_argument("--resume", action="store_true")
+    p_workflow.add_argument("--retry-failed", action="store_true")
+    p_workflow.add_argument("path", nargs="?", default=".")
     p_runlog = sub.add_parser("run-log", help="Append a short agent-run record to .ai-context/runs/.")
     p_runlog.add_argument("description", help="Short task description for this run.")
     p_runlog.add_argument("path", nargs="?", default=".", help="Project directory (default: current directory).")
@@ -319,6 +332,20 @@ def main(argv: list[str] | None = None) -> int:
             from .orchestrator import run_agent
             return run_agent(detect_repo_root(path), args.description, args.agent, args.execute, args.check, args.review,
                              resume=args.resume, repair=args.repair, token_budget=args.token_budget)
+        elif command == "expand":
+            import json
+            from .expansion import expand_context
+            print(json.dumps(expand_context(detect_repo_root(path), args.query, args.path_filter,
+                                            args.offset, args.limit, args.exclude), indent=2, ensure_ascii=False))
+            return 0
+        elif command == "workflow":
+            import json
+            from .workflow import execute_workflow
+            code, result = execute_workflow(detect_repo_root(path),
+                                            json.loads(Path(args.spec).read_text(encoding="utf-8")),
+                                            args.execute, args.resume, args.retry_failed)
+            print(json.dumps(result, indent=2, ensure_ascii=False))
+            return code
         elif command == "run-log":
             from .task import run_run_log_command
             return run_run_log_command(path, args.description)

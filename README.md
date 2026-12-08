@@ -272,3 +272,16 @@ Run in a trusted Git project: `ctxp run "Fix the failing login flow" --agent cla
 ### Per-run reported token budget
 
 `ctxp run "Refactor authentication" --agent codex --execute --repair 2 --review --token-budget 100000` enables a per-invocation allowance for the initial agent, repair calls and specialist review. Codex cached input is a subset of input tokens; Claude's cache creation/read counts are additional. The first call is always allowed, and additional calls are blocked when the reported total reaches the limit or required input/output counters are missing. Tests can still run without new agent calls. An active call can exceed the budget: this is **between-call enforcement, not a hard provider-side cap**, and it does not measure tokens omitted by the provider (e.g. unreported subagents). Optional cache counters contribute zero when absent. A new manual `--resume` invocation uses its own allowance; the desktop field applies to new task runs. An exceeded budget, incomplete usage or budget-blocked stage returns nonzero even if checks passed. Telemetry stores each stage's reported total and blocked stages; review usage remains separate in the legacy usage field.
+
+
+### On-demand context and sequential multi-agent workflows
+
+`ctxp expand "login validation" --limit 5` returns file locations and up to three matching line numbers per file, without copying source. Use `--offset`, `--path-filter` and repeated `--exclude` to narrow or page results. MCP clients can call `contextpilot_expand_context`. Search is bounded, not exhaustive.
+
+A workflow is an explicit JSON DAG, for example:
+
+```json
+{"id":"login-change","token_budget":100000,"nodes":[{"id":"api","agent":"claude","task":"Update login API","check":true},{"id":"ui","agent":"codex","task":"Update login UI","depends_on":["api"],"check":true,"repair":1}]}
+```
+
+`ctxp workflow workflow.json` validates and previews the execution order. Add `--execute` to run it in a trusted clean Git project. Nodes run sequentially, sharing the working tree; no parallel writers, commits or pushes. Checkpoints in `.ai-context/workflows/` store successful nodes, usage, and a fingerprint of HEAD/index/tracked changes and nonignored untracked files. `--execute --resume` skips passed nodes if the spec and tree still match; `--retry-failed` explicitly allows retry of a failed node. Interrupted in-flight nodes are not automatically replayed. A stale lock requires manual inspection. Optional total token budget gates node starts and repair/review calls; provider-omitted tokens and ignored files are not covered. This is a CLI MVP, not autonomous decomposition or distributed scheduling.
