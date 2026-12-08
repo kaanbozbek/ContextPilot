@@ -105,7 +105,11 @@ ctxp pr-summary
 | `ctxp mcp-config [--print] [--write-template]` | Prints or writes MCP config templates for each tool. |
 | `ctxp mcp` | Runs an MCP server (stdio) exposing ContextPilot data — 20 tools, see `.ai-context/MCP_USAGE.md`. |
 
-### Experimental agent runner
+### Native desktop UI
+
+Run `ctxp-ui` (or `ctxp ui`) to browse local folders, initialize projects, prepare and run tasks, view usage and approve feedback. See [Desktop project manager](docs/DESKTOP.md). Optional specialist review uses one extra read-only agent only for non-trivial tasks.
+
+## Experimental agent runner
 
 See [Agent workflow](docs/AGENT_WORKFLOW.md) for opt-in Codex/Claude CLI execution and usage telemetry. `ctxp run` prepares only unless `--execute` is supplied.
 
