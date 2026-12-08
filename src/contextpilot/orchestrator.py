@@ -13,6 +13,8 @@ from .intent import classify_intent
 from .impact import classify_changed_files
 from .test_impact import detect_test_commands
 from .runview import agent_message
+from .repair import (MAX_REPAIRS, check_state, combine_usage, failure_signature,
+                     public_checks, repair_prompt, stop_reason)
 
 
 def agent_command(executable: str, agent: str, resume: str | None = None) -> list[str]:
@@ -58,9 +60,18 @@ def changed_paths(root: Path) -> list[str]:
     return sorted({p for p in files + new if p and not p.startswith(".ai-context/")})
 
 
-def run_checks(root: Path, paths: list[str]) -> list[dict]:
-    import shlex
+def detected_checks(root: Path, paths: list[str]) -> list[str]:
     commands, _ = detect_test_commands(root, set(classify_changed_files(paths, root)))
+    return commands
+
+
+def run_checks(root: Path, paths: list[str], commands: list[str] | None = None,
+               fingerprint: bool = False) -> list[dict]:
+    import hashlib
+    import shlex
+    import tempfile
+    if commands is None:
+        commands = detected_checks(root, paths)
     results = []
     for cmd in commands:
         args = shlex.split(cmd)
@@ -69,17 +80,39 @@ def run_checks(root: Path, paths: list[str]) -> list[dict]:
             results.append({"command": cmd, "status": "missing"})
             continue
         try:
-            completed = subprocess.run([executable, *args[1:]], cwd=root, timeout=600)
-            results.append({"command": cmd, "status": "passed" if completed.returncode == 0 else "failed",
-                            "exit_code": completed.returncode})
+            if fingerprint:
+                # File-backed capture avoids unbounded memory growth from test logs.
+                # Only a hash of the last 8 KiB survives; no logs sent to the agent.
+                with tempfile.TemporaryFile() as output:
+                    completed = subprocess.run([executable, *args[1:]], cwd=root, timeout=600,
+                                               stdout=output, stderr=subprocess.STDOUT)
+                    size = output.tell()
+                    output.seek(max(0, size - 8192))
+                    digest = hashlib.sha256(output.read()).hexdigest()
+            else:
+                completed = subprocess.run([executable, *args[1:]], cwd=root, timeout=600)
+                digest = None
+            item = {"command": cmd, "status": "passed" if completed.returncode == 0 else "failed",
+                    "exit_code": completed.returncode}
+            if digest:
+                item["diagnostic_hash"] = digest
+            results.append(item)
+            log_info(f"Check: {cmd} — {item['status']}")
         except (OSError, subprocess.TimeoutExpired):
             results.append({"command": cmd, "status": "error"})
     return results
 
 
 def run_agent(root: Path, task: str, agent: str, execute: bool, check: bool, review: bool = False,
-              resume: str | None = None) -> int:
+              resume: str | None = None, repair: int = 0) -> int:
     root = root.resolve()
+    if not isinstance(repair, int) or isinstance(repair, bool) or not 0 <= repair <= MAX_REPAIRS:
+        log_error(f"Repair attempts must be between 0 and {MAX_REPAIRS}.")
+        return 2
+    if repair and (not execute or resume):
+        log_error("Repair requires --execute on a new task; it cannot be used with --resume.")
+        return 2
+    check = check or bool(repair)
     if not task.strip():
         log_error("Task is required.")
         return 2
@@ -117,14 +150,62 @@ def run_agent(root: Path, task: str, agent: str, execute: bool, check: bool, rev
     except (OSError, subprocess.TimeoutExpired) as exc:
         log_error(f"Agent failed to complete: {exc}")
         return 2
-    print(result.stdout)
     paths = changed_paths(root)
-    checks = run_checks(root, paths) if check and result.returncode == 0 else []
+    message = agent_message(result.stdout)
+    usage_records = [parse_usage(agent, result.stdout)]
+    costs = [message["cost_usd"]]
+    denials = [d["tool"] for d in message["denials"]]
+    session = message.get("session_id") or resume
+    repair_data = {"requested": repair, "attempted": 0, "status": "disabled", "rounds": []}
+    checks = []
+    if repair:
+        repair_data["status"] = "agent_error" if result.returncode or message["is_error"] else "agent_blocked"
+        if not result.returncode and not message["is_error"] and not denials:
+            plan = detected_checks(root, paths)
+            seen: set[str] = set()
+            while True:
+                checks = run_checks(root, paths, commands=plan, fingerprint=True)
+                repair_data["rounds"].append({"round": repair_data["attempted"],
+                                              "checks": public_checks(checks)})
+                reason = stop_reason(checks, repair_data["attempted"], repair,
+                                     {**message, "session_id": session}, seen)
+                if reason:
+                    repair_data["status"] = reason
+                    break
+                seen.add(failure_signature(checks))
+                repair_data["attempted"] += 1
+                log_info(f"Repair attempt {repair_data['attempted']}/{repair}")
+                try:
+                    result = subprocess.run(agent_command(executable, agent, session), cwd=root,
+                                            input=repair_prompt(checks), text=True, encoding="utf-8",
+                                            errors="replace", stdout=subprocess.PIPE, timeout=1800)
+                except (OSError, subprocess.TimeoutExpired) as exc:
+                    log_error(f"Repair invocation failed: {exc}")
+                    repair_data["status"] = "agent_error"
+                    break
+                message = agent_message(result.stdout)
+                session = message.get("session_id") or session
+                usage_records.append(parse_usage(agent, result.stdout))
+                costs.append(message["cost_usd"])
+                denials.extend(d["tool"] for d in message["denials"])
+                paths = changed_paths(root)
+                if result.returncode or message["is_error"] or message["denials"]:
+                    repair_data["status"] = "agent_error" if result.returncode or message["is_error"] else "agent_blocked"
+                    # Earlier checks no longer describe the final working tree.
+                    checks = []
+                    break
+                # Do not let a changed file set silently drop a previously selected check.
+                plan = list(dict.fromkeys(plan + detected_checks(root, paths)))
+        checks = public_checks(checks)
+        log_info(f"Repair loop stopped: {repair_data['status']}")
+    elif check and result.returncode == 0:
+        checks = run_checks(root, paths)
+    print(result.stdout)
     from .specialists import select_specialist, run_review
     import uuid
     role = select_specialist(task) if review else None
     review_data = {"requested": review, "role": role, "status": "skipped", "usage": {}}
-    if role and paths and result.returncode == 0:
+    if role and paths and result.returncode == 0 and (not repair or repair_data["status"] == "passed"):
         try:
             reviewed = run_review(root, executable, agent, task, paths, role)
             print(f"\nSpecialist review ({role}):\n{reviewed.stdout}")
@@ -135,16 +216,17 @@ def run_agent(root: Path, task: str, agent: str, execute: bool, check: bool, rev
         except (OSError, subprocess.TimeoutExpired) as exc:
             review_data["status"] = "error"
             log_error(f"Specialist review did not complete: {exc}")
-    message = agent_message(result.stdout)
     telemetry = {"run_id": str(uuid.uuid4()), "review": review_data,
+                 "repair": repair_data, "usage_complete": len(usage_records) == repair_data["attempted"] + 1 and all(bool(u) for u in usage_records),
+                 "attempt_usage": usage_records,
                  "task": task[:500], "summary": message["text"][:8000],
                  "kind": "reply" if resume else "task", "resumed_from": resume,
-                 "session_id": message["session_id"] or resume,
-                 "permission_denials": [d["tool"] for d in message["denials"]][:20],
-                 "cost_usd": message["cost_usd"], "changed_files": paths[:100],
+                 "session_id": session,
+                 "permission_denials": list(dict.fromkeys(denials))[:20],
+                 "cost_usd": sum(costs) if len(costs) == repair_data["attempted"] + 1 and all(c is not None for c in costs) else None, "changed_files": paths[:100],
                  "timestamp": datetime.now(timezone.utc).isoformat(), "agent": agent,
                  "mode": classify_intent(task)["mode"], "duration_seconds": round(time.monotonic()-started, 2),
-                 "agent_exit_code": result.returncode, "usage": parse_usage(agent, result.stdout),
+                 "agent_exit_code": result.returncode, "usage": combine_usage(usage_records),
                  "changed_files_count": len(paths), "checks": checks, "checks_requested": check}
     log_dir = root / ".ai-context"
     log_dir.mkdir(exist_ok=True)
@@ -152,6 +234,8 @@ def run_agent(root: Path, task: str, agent: str, execute: bool, check: bool, rev
         stream.write(json.dumps(telemetry, ensure_ascii=False) + "\n")
     print(json.dumps(telemetry, indent=2))
     if result.returncode or review_data["status"] in ("failed", "error"):
+        return 1
+    if repair and repair_data["status"] != "passed":
         return 1
     if check and (not checks or any(c["status"] != "passed" for c in checks)):
         log_error("No complete successful automated check set; inspect results.")

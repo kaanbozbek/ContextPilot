@@ -262,3 +262,8 @@ MIT
 ### Adaptive initial context budget
 
 `ctxp bundle` and `ctxp run` automatically choose an advisory scope using the same bilingual task router: fast (~450 estimated tokens / 3 paths), standard (~900 / 8 paths), or deep (~1,600 / 16 paths). Quoted literals are ranked before loose term matches. The budget preserves the original task and core constraints, adding complete optional entries only while they fit. Long required instructions can exceed the target and are labeled accordingly. These are initial bundle estimates, not limits on provider usage, and the agent must expand scope when actual evidence requires it.
+
+
+### Opt-in automated test and repair loop
+
+Run in a trusted Git project: `ctxp run "Fix the failing login flow" --agent claude --execute --repair 2`. The `--repair N` flag (1–3) implies `--check`, resumes the same agent session, and stops on passing checks, missing/error checks, permission denials, missing session, repeated failure fingerprints, or retry exhaustion. Previously selected checks remain in the plan. The desktop has an opt-in two-retry checkbox. Test output is temporarily captured to fingerprint failures; only check names and exit codes enter the repair prompt, not raw logs. Each attempt is included in telemetry; missing provider usage is marked incomplete. This is not a sandbox for project test scripts, a proof of task correctness, or a hard token cap. Review the final diff; no automatic commit or push.
