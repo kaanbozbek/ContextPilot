@@ -99,8 +99,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_run.add_argument("--agent", choices=["codex", "claude"], default="codex")
     p_run.add_argument("--execute", action="store_true", help="Explicitly invoke the local agent.")
     p_run.add_argument("--review", action="store_true", help="Allow one additional read-only specialist for non-trivial tasks; uses extra tokens.")
-    sub.add_parser("ui", help="Open the native project manager with a folder picker.")
+    p_ui = sub.add_parser("ui", help="Open the native project manager with a folder picker.")
+    p_ui.add_argument("--create-launcher", nargs="?", const="", default=None, metavar="DIR",
+                      help="Write a double-click launcher (ContextPilot.bat on Windows) to DIR, default: your Desktop.")
     p_run.add_argument("--check", action="store_true", help="Run detected checks after execution; trusted projects only.")
+    p_run.add_argument("--resume", metavar="SESSION_ID", default=None,
+                       help="Send the description as a reply to an earlier agent session (implies --execute).")
     p_run.add_argument("path", nargs="?", default=".")
 
     p_runlog = sub.add_parser("run-log", help="Append a short agent-run record to .ai-context/runs/.")
@@ -259,6 +263,11 @@ def main(argv: list[str] | None = None) -> int:
     command = args.command
 
     if command == "ui":
+        if args.create_launcher is not None:
+            from .runview import create_launcher
+            launcher = create_launcher(Path(args.create_launcher) if args.create_launcher else None)
+            print(f"Launcher written: {launcher}")
+            return 0
         from .desktop import main as desktop_main
         return desktop_main()
 
@@ -304,7 +313,8 @@ def main(argv: list[str] | None = None) -> int:
             return run_task_command(path, args.description, args.profile)
         elif command == "run":
             from .orchestrator import run_agent
-            return run_agent(detect_repo_root(path), args.description, args.agent, args.execute, args.check, args.review)
+            return run_agent(detect_repo_root(path), args.description, args.agent, args.execute, args.check, args.review,
+                             resume=args.resume)
         elif command == "run-log":
             from .task import run_run_log_command
             return run_run_log_command(path, args.description)
