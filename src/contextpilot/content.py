@@ -597,23 +597,20 @@ register it in your MCP client config (e.g. Claude Code's `.mcp.json`) pointing 
 `ctxp mcp` as the command.
 
 ## Available Tools
-- `contextpilot_bootstrap` — set up/refresh the `.ai-context` package.
-- `contextpilot_refresh` — update latest-impact (and optionally Graphify/Repomix).
-- `contextpilot_status` — current `.ai-context` state.
-- `contextpilot_get_doc` — one scoped doc (overview/architecture/module-map/api-map/infra-map/frontend/backend/infra/ai-analysis/latest-impact).
-- `contextpilot_get_graph` — the Graphify dependency graph, if generated.
-- `contextpilot_get_token_report` — token comparison: raw repo vs Repomix vs `.ai-context`.
-- `contextpilot_get_current_task` — contents of `current-task.md`.
-- `contextpilot_get_module_context` — one module's context file by name.
-- `contextpilot_get_symbol_map` — contents of `symbol-map.md` (or a JSON summary).
+Tool schemas are sent to the model on every turn, so `ctxp mcp` exposes a **core** set by default:
+- `contextpilot_get_context_bundle` — task-scoped bundle: likely files with `path:line` anchors, targeted tests.
+- `contextpilot_expand_context` — bounded source locations when the bundle is not enough.
 - `contextpilot_search_project` — bounded project search (same engine as `ctxp search`).
-- `contextpilot_get_bundle` — generate or return a task-scoped context bundle.
-- `contextpilot_get_test_impact` — suggested tests/checks for the current changes.
-- `contextpilot_get_command_policy` — safe/ask-first/forbidden command tiers.
 - `contextpilot_explain_file` — classification/tokens/symbols/imports for one file (SQLite index).
 - `contextpilot_get_related_files` — files with overlapping symbols/imports.
-- `contextpilot_check_drift` — run the drift detector and return the report.
-- `contextpilot_check_secrets` — run the secrets scanner and return the report (never returns raw values).
+- `contextpilot_get_test_impact` — suggested tests/checks for the current changes.
+
+`ctxp mcp --tools all` (or `CONTEXTPILOT_MCP_TOOLS=all`) adds the maintenance and reporting tools:
+`contextpilot_bootstrap`, `contextpilot_refresh`, `contextpilot_status`, `contextpilot_get_doc`,
+`contextpilot_get_graph`, `contextpilot_get_token_report`, `contextpilot_get_project_overview`,
+`contextpilot_get_latest_impact`, `contextpilot_get_current_task`, `contextpilot_get_module_context`,
+`contextpilot_get_symbol_map`, `contextpilot_get_token_budget`, `contextpilot_get_command_policy`,
+`contextpilot_check_drift`, `contextpilot_check_secrets`.
 
 ## What Each Tool Returns
 All tools return a small JSON object (`{"ok": bool, ...}`). File-reading tools return `content`, a

@@ -19,7 +19,7 @@ _SKIP_NAMES = {"CLAUDE.md", "AGENTS.md", ".github/copilot-instructions.md"}
 
 
 _BINARY = {".png", ".jpg", ".jpeg", ".gif", ".ico", ".webp", ".pdf", ".woff", ".woff2", ".ttf", ".zip",
-           ".gz", ".lock", ".map"}
+           ".gz", ".lock", ".map", ".svg"}
 
 
 def _skip(path: str) -> bool:
@@ -62,16 +62,33 @@ def _valid(root: Path, path: str) -> bool:
 
 def _source_order(path: str) -> tuple:
     parts = Path(path).parts
-    test = any(p in ("tests", "test", "__tests__") for p in parts) or Path(path).name.startswith("test_")
+    # Tests and runnable examples rarely hold the code to change; rank them
+    # after product source (they are still returned when nothing else matches).
+    test = (any(p in ("tests", "test", "__tests__", "examples", "example") for p in parts)
+            or Path(path).name.startswith("test_") or Path(path).stem.endswith("_test"))
     docs = Path(path).suffix.casefold() in (".md", ".rst", ".txt") or "docs" in parts
     return (docs, test, path.casefold(), path)
+
+
+_CODE_SPAN = re.compile(r"`([^`\n]{1,120})`")
+_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]{2,}")
 
 
 def _identifiers(task: str) -> list[str]:
     # Keep complete snake_case/camelCase identifiers rather than splitting
     # them into ubiquitous words such as "context", "usage", or "token".
-    return list(dict.fromkeys(w for w in re.findall(r"\b[A-Za-z_][A-Za-z0-9_]{2,}\b", task)
-                              if "_" in w or re.search(r"[a-z][A-Z]", w)))[:12]
+    names = [w for w in re.findall(r"\b[A-Za-z_][A-Za-z0-9_]{2,}\b", task)
+             if "_" in w or re.search(r"[a-z][A-Z]", w)]
+    # Code the user marked as code: `Sentinel`, `copy`, `cli_runner.invoke`,
+    # `Command.main()`. Each dotted component may be the declared name.
+    for span in _CODE_SPAN.findall(task):
+        span = span.strip().removesuffix("()")
+        if re.fullmatch(r"[A-Za-z_][\w.]*", span):
+            names += [part for part in span.split(".") if _NAME.fullmatch(part)]
+    # Calls written outside backticks: run_agent(), Command.main().
+    for call in re.findall(r"\b([A-Za-z_][\w.]*)\(\)", task):
+        names += [part for part in call.split(".") if _NAME.fullmatch(part)]
+    return list(dict.fromkeys(names))[:12]
 
 
 def _index_symbols(root: Path, names: list[str]) -> list[str]:
@@ -104,11 +121,54 @@ def _index_symbols(root: Path, names: list[str]) -> list[str]:
     return sorted(set(result), key=_source_order)
 
 
-def _declares(text: str, name: str) -> bool:
+_GREP_EXCLUDES = [":!.ai-context", ":!**/.trash/**", ":!*.lock", ":!*-lock.json", ":!*-lock.yaml", ":!*.min.*",
+                  ":!*.svg", ":!*.map"]
+
+
+def _files_with(root: Path, term: str) -> set[str]:
+    """Every tracked file containing `term` (case-insensitive). Line-capped
+    search results favour whichever files are scanned first, so common words
+    would otherwise only ever surface documentation."""
+    if is_git_repo(root):
+        try:
+            result = run(["git", "grep", "-l", "-z", "-I", "-i", "-F", "-e", term, "--", ".", *_GREP_EXCLUDES], cwd=root)
+            if result.returncode in (0, 1):
+                return {p for p in result.stdout.split("\0") if p and _valid(root, p)}
+        except OSError:
+            pass
+    return {m.path.replace("\\", "/") for m in smart_search(root, term, limit=60).matches
+            if _valid(root, m.path.replace("\\", "/"))}
+
+
+def _declaration_patterns(name: str) -> tuple[str, str]:
     pattern = (r"(?m)^\s*(?:(?:export|default|public|private|protected|static|async|abstract|final)\s+)*"
                r"(?:def|function|class|interface|type|const|let|var|func)\s+" + re.escape(name) + r"\b")
     go_method = r"(?m)^\s*func\s+\([^)]*\)\s+" + re.escape(name) + r"\s*\("
-    return bool(re.search(pattern, text) or re.search(go_method, text))
+    return pattern, go_method
+
+
+def _declares(text: str, name: str) -> bool:
+    return any(re.search(p, text) for p in _declaration_patterns(name))
+
+
+def declaration_anchor(root: Path, path: str, names: list[str]) -> tuple[int, str] | None:
+    """(line number, declaration text) of the first task symbol declared in
+    `path`, so agents can read around it instead of loading the whole file."""
+    if not names or not _valid(root, path):
+        return None
+    text = safe_read_text(root / path) or ""
+    best = None
+    for name in names:
+        for pattern in _declaration_patterns(name):
+            match = re.search(pattern, text)
+            # match.end() sits right after the name, on the declaration line;
+            # match.start() may be an earlier blank line consumed by ^\s*.
+            if match and (best is None or match.end() < best):
+                best = match.end()
+    if best is None:
+        return None
+    line = text.count("\n", 0, best) + 1
+    return line, text.splitlines()[line - 1].strip()
 
 
 def _symbol_evidence(root: Path, names: list[str], candidates: list[str]) -> tuple[list[str], list[str]]:
@@ -180,14 +240,19 @@ def rank_files(root: Path, task: str, limit: int = 12) -> list[str]:
     indexed = _index_symbols(root, names or technical_terms(task)[:8])
     definitions, references = _symbol_evidence(root, names, candidates)
     literals = re.findall(r'"([^"\n]{3,160})"|(?<!\w)' + r"'([^'\n]{3,160})'(?!\w)|\x60([^\x60\n]{3,160})\x60", task)
-    exact = []
+    literal_hits: dict[str, int] = defaultdict(int)
     for group in literals[:4]:
         phrase = next(p for p in group if p)
-        for match in smart_search(root, phrase, limit=60).matches:
-            path = match.path.replace("\\", "/")
-            if _valid(root, path) and path not in exact:
-                exact.append(path)
-    exact.sort(key=_source_order)
+        # Complete, ordered file list: a line-capped parallel search returns a
+        # different subset from run to run for common words.
+        for path in _files_with(root, phrase):
+            literal_hits[path] += 1
+    # Files containing more of the quoted literals first, not alphabetical order.
+    exact = sorted(literal_hits, key=lambda p: (_source_order(p)[:2], -literal_hits[p], _source_order(p)))
+    # Named symbols without a declaration (constants such as NO_PROXY, or
+    # attributes) still point at the code that uses them.
+    if names and not (explicit or definitions or indexed):
+        exact = list(dict.fromkeys([p for p in references if not any(_source_order(p)[:2])] + exact))
     strong = list(dict.fromkeys(explicit + definitions + indexed + exact))
     # A precise task does not need eight noisy filename/word matches.
     # Include bounded code references, but don't fill unused slots with docs.
@@ -196,6 +261,7 @@ def rank_files(root: Path, task: str, limit: int = 12) -> list[str]:
         return list(dict.fromkeys(strong + code_refs))[:limit]
 
     scores = defaultdict(float)
+    coverage = defaultdict(int)
     terms = [t for t in technical_terms(task) if t.casefold() not in _FILLER][:8]
     needles = [_variants(term) for term in terms]
     for path in candidates:
@@ -204,15 +270,38 @@ def rank_files(root: Path, task: str, limit: int = 12) -> list[str]:
         words = set().union(*(_variants(w) for w in _filename_words(path)))
         matches = sum(bool(words & needle) for needle in needles)
         if matches:
-            scores[path] += 5.0 * matches
+            scores[path] += 2.0 * matches
     for position, term in enumerate(terms):
-        paths = {m.path.replace("\\", "/") for m in smart_search(root, term, limit=60).matches}
-        paths = {p for p in paths if _valid(root, p)}
+        paths = _files_with(root, term)
         weight = 1.0 / (1.0 + position * 0.12)
         rarity = 1.0 / max(1, len(paths)) ** 0.5
         for path in paths:
+            coverage[path] += 1
             scores[path] += weight * rarity * (1 + 4 * (term.casefold() in Path(path).stem.casefold()))
+    # Adjacent task words written as one phrase or identifier ("server name",
+    # server_name, serverName) pinpoint code far better than either word alone.
+    # Needs complete file lists (Git); a line-capped fallback would reward
+    # whichever files are scanned first.
+    from .bundle import exact_terms
+    pairs: dict[str, set[str]] = defaultdict(set)
+    for spelling in exact_terms(task) if is_git_repo(root) else []:
+        words = re.findall(r"[a-z0-9]+", re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", spelling).lower())
+        if len(words) == 2:
+            pairs[" ".join(words)].update(_files_with(root, spelling))
+    for paths in pairs.values():
+        for path in paths:
+            scores[path] += 1.5
+            coverage[path] += 1
+    # A file whose content mentions several distinct task terms is stronger
+    # evidence than a filename that happens to contain one of them.
     for path in scores:
-        if _source_order(path)[0]:
+        if coverage[path] > 1:
+            scores[path] *= 1 + 0.5 * (coverage[path] - 1)
+    wants_tests = bool(re.search(r"\b(tests?|spec|specs|examples?)\b", task, re.I))
+    for path in scores:
+        docs, test = _source_order(path)[:2]
+        if docs:
             scores[path] *= 0.3
+        elif test and not wants_tests:
+            scores[path] *= 0.5
     return list(dict.fromkeys(strong + sorted(scores, key=lambda p: (-scores[p], p))))[:limit]

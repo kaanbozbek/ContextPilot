@@ -56,7 +56,19 @@ def _resolve(path: str) -> Path:
     return Path(path).expanduser().resolve()
 
 
-def build_server():
+# Tool schemas are re-sent to the model on every turn, so the default server
+# exposes only what an agent uses mid-task. `ctxp mcp --tools all` (or
+# CONTEXTPILOT_MCP_TOOLS=all) restores the full maintenance/reporting set.
+CORE_TOOLS = frozenset({
+    "contextpilot_get_context_bundle", "contextpilot_expand_context", "contextpilot_search_project",
+    "contextpilot_explain_file", "contextpilot_get_related_files", "contextpilot_get_test_impact",
+})
+TOOL_SETS = ("core", "all")
+
+
+def build_server(tools: str = "core"):
+    if tools not in TOOL_SETS:
+        raise ValueError(f"Unknown MCP tool set: {tools!r} (choose from {', '.join(TOOL_SETS)})")
     try:
         from mcp.server.fastmcp import FastMCP
     except ImportError as exc:  # pragma: no cover
@@ -74,13 +86,21 @@ def build_server():
     mcp = FastMCP(
         name="contextpilot",
         instructions=(
+            "ContextPilot: task-scoped context with file:line anchors. Start with "
+            "contextpilot_get_context_bundle; expand only when evidence is insufficient."
+            if tools == "core" else
             "Tools for the ContextPilot project-context system: scoped, token-efficient "
             "project summaries, a dependency graph, and change tracking. Prefer "
             "contextpilot_get_doc over reading the whole repository."
         ),
     )
 
-    @mcp.tool()
+    def tool():
+        def register(fn):
+            return mcp.tool()(fn) if tools == "all" or fn.__name__ in CORE_TOOLS else fn
+        return register
+
+    @tool()
     def contextpilot_bootstrap(
         path: str = ".",
         force: bool = False,
@@ -102,7 +122,7 @@ def build_server():
         error = _run_safely(run_bootstrap, root)
         return {"ok": error is None, "error": error, "status": get_status_data(root)}
 
-    @mcp.tool()
+    @tool()
     def contextpilot_refresh(
         path: str = ".",
         quick: bool = True,
@@ -125,7 +145,7 @@ def build_server():
         error = _run_safely(run_refresh, root)
         return {"ok": error is None, "error": error, "status": get_status_data(root)}
 
-    @mcp.tool()
+    @tool()
     def contextpilot_status(path: str = ".") -> dict:
         """Return the current .ai-context state: detected stack, tool
         availability, and latest-impact.md (changed/staged files, suggested
@@ -136,7 +156,7 @@ def build_server():
             return {"ok": False, "error": "No .ai-context/ found. Call contextpilot_bootstrap first."}
         return {"ok": True, **data}
 
-    @mcp.tool()
+    @tool()
     def contextpilot_get_doc(path: str = ".", doc: str = "overview") -> dict:
         """Return one scoped context document instead of the whole repo.
         `doc` is one of: overview, architecture, module-map, api-map,
@@ -150,7 +170,7 @@ def build_server():
             return {"ok": False, "error": f"{rel} doesn't exist yet. Call contextpilot_bootstrap first."}
         return {"ok": True, "doc": doc, "content": file_path.read_text(encoding="utf-8")}
 
-    @mcp.tool()
+    @tool()
     def contextpilot_get_graph(path: str = ".") -> dict:
         """Return the Graphify dependency graph (nodes/edges/communities)
         for this project, if it's been generated. Nodes have a `community`
@@ -166,7 +186,7 @@ def build_server():
             return {"ok": False, "error": f"Could not read graph.json: {exc}"}
         return {"ok": True, "graph": data}
 
-    @mcp.tool()
+    @tool()
     def contextpilot_get_token_report(path: str = ".") -> dict:
         """Return token-count comparison: raw repo vs Repomix-compressed vs
         the .ai-context package (what AGENTS.md tells agents to read for a
@@ -179,19 +199,19 @@ def build_server():
         except Exception as exc:  # noqa: BLE001
             return {"ok": False, "error": str(exc)}
 
-    @mcp.tool()
+    @tool()
     def contextpilot_get_project_overview(path: str = ".") -> dict:
         """Return .ai-context/00_PROJECT_OVERVIEW.md — the smallest useful
         starting point for any task on this project."""
         return contextpilot_get_doc(path=path, doc="overview")
 
-    @mcp.tool()
+    @tool()
     def contextpilot_get_latest_impact(path: str = ".") -> dict:
         """Return .ai-context/latest-impact.md: changed/staged files,
         classification, suggested context files, likely impacted files."""
         return contextpilot_get_doc(path=path, doc="latest-impact")
 
-    @mcp.tool()
+    @tool()
     def contextpilot_get_current_task(path: str = ".") -> dict:
         """Return .ai-context/current-task.md if a task has been set with
         `ctxp task "..."`, or ok=False if none exists yet."""
@@ -201,13 +221,13 @@ def build_server():
             return {"ok": False, "error": "No current-task.md yet. Call ctxp task first."}
         return {"ok": True, "content": file_path.read_text(encoding="utf-8")}
 
-    @mcp.tool()
+    @tool()
     def contextpilot_get_module_context(path: str = ".", module: str = "backend") -> dict:
         """Return one module's context file: frontend, backend, infra, or
         ai-analysis."""
         return contextpilot_get_doc(path=path, doc=module)
 
-    @mcp.tool()
+    @tool()
     def contextpilot_get_symbol_map(path: str = ".") -> dict:
         """Return .ai-context/symbol-map.md (imports/classes/functions/
         routes per file). Run ctxp symbols first if this is empty."""
@@ -217,7 +237,7 @@ def build_server():
             return {"ok": False, "error": "No symbol-map.md yet. Call ctxp symbols first."}
         return {"ok": True, "content": file_path.read_text(encoding="utf-8")}
 
-    @mcp.tool()
+    @tool()
     def contextpilot_search_project(path: str = ".", query: str = "", limit: int = 50, path_filter: str | None = None) -> dict:
         """Bounded, ignore-aware project search (prefers ripgrep). Returns
         matches grouped by file plus suggested context files/searches —
@@ -230,7 +250,7 @@ def build_server():
             "matches": [{"path": m.path, "line": m.line, "text": m.text} for m in result.matches],
         }
 
-    @mcp.tool()
+    @tool()
     def contextpilot_get_context_bundle(path: str = ".", task: str = "", profile: str = "auto") -> dict:
         """Generate (or regenerate) a compact, task-scoped context bundle:
         recommended reads, likely relevant files, suggested searches, test
@@ -244,7 +264,7 @@ def build_server():
         except Exception as exc:  # noqa: BLE001
             return {"ok": False, "error": str(exc)}
 
-    @mcp.tool()
+    @tool()
     def contextpilot_expand_context(path: str = ".", query: str = "", path_filter: str | None = None,
                                     offset: int = 0, limit: int = 5, exclude: list[str] | None = None) -> dict:
         """Read-only bounded source locations. Expand only when initial context is insufficient."""
@@ -254,7 +274,7 @@ def build_server():
         except (ValueError, OSError) as exc:
             return {"ok": False, "error": str(exc)}
 
-    @mcp.tool()
+    @tool()
     def contextpilot_get_test_impact(path: str = ".") -> dict:
         """Return suggested test/check commands and manual checks for the
         current changed files. Never claims a test actually passed."""
@@ -267,7 +287,7 @@ def build_server():
         commands, manual = detect_test_commands(root, set(classification.keys()))
         return {"ok": True, "content": render_test_impact(root, changed, classification, commands, manual)}
 
-    @mcp.tool()
+    @tool()
     def contextpilot_get_token_budget(path: str = ".") -> dict:
         """Return the token-budget report: largest context files, largest
         changed files, and any oversized-file warnings."""
@@ -275,7 +295,7 @@ def build_server():
         root = _resolve(path)
         return {"ok": True, **compute_budget_report(root)}
 
-    @mcp.tool()
+    @tool()
     def contextpilot_get_command_policy(path: str = ".") -> dict:
         """Return .ai-context/command-policy.md: which shell commands are
         safe to run, which need confirmation, and which are forbidden."""
@@ -285,7 +305,7 @@ def build_server():
             return {"ok": False, "error": "No command-policy.md yet. Call ctxp bootstrap first."}
         return {"ok": True, "content": file_path.read_text(encoding="utf-8")}
 
-    @mcp.tool()
+    @tool()
     def contextpilot_explain_file(path: str = ".", file: str = "") -> dict:
         """Return classification, estimated tokens, symbols, imports, and
         related files for one file, using the local SQLite index. Call
@@ -297,7 +317,7 @@ def build_server():
             return {"ok": False, "error": f"No index entry for '{file}'. Run ctxp index first."}
         return {"ok": True, **info}
 
-    @mcp.tool()
+    @tool()
     def contextpilot_get_related_files(path: str = ".", file: str = "") -> dict:
         """Return files with overlapping symbols/imports/naming with the
         given file (e.g. a backend route's frontend API client)."""
@@ -305,7 +325,7 @@ def build_server():
         root = _resolve(path)
         return {"ok": True, "related": query_related_files(root, file)}
 
-    @mcp.tool()
+    @tool()
     def contextpilot_check_drift(path: str = ".") -> dict:
         """Run the context drift detector: missing referenced files, stale
         docs, unmatched ownership patterns, broken profile references."""
@@ -313,7 +333,7 @@ def build_server():
         root = _resolve(path)
         return {"ok": True, "content": render_drift_report(root)}
 
-    @mcp.tool()
+    @tool()
     def contextpilot_check_secrets(path: str = ".") -> dict:
         """Scan .ai-context/ and changed files for likely secrets. Never
         returns raw values — only redacted previews and suspected type."""
@@ -325,7 +345,11 @@ def build_server():
     return mcp
 
 
-def run_mcp_server() -> int:
-    server = build_server()
+def run_mcp_server(tools: str | None = None) -> int:
+    import os
+    try:
+        server = build_server(tools or os.environ.get("CONTEXTPILOT_MCP_TOOLS", "core"))
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
     server.run(transport="stdio")
     return 0
