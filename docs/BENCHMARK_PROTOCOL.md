@@ -21,3 +21,7 @@ Freeze separate acceptance fixtures before running the tasks. Run the same indep
 Record for each task/repetition/arm: model and effort, commit, provider-reported uncached input, cache creation/read, output, cost if available, tool calls, unique source files read, time, index preparation and update time, acceptance pass/fail, regressions and raw evidence. Unknown values are null, never zero. Separate preparation from execution and include initial injected prompt overhead; report cold and amortized costs separately.
 
 Compare paired successful trials with complete measurements; also report all-trial success rates, failures, sample counts and uncertainty. Do not claim savings when quality regresses or actual token measurements are absent. A same-session simulation, offline retrieval test, or source-size calculation cannot establish causal end-to-end model savings.
+
+## Historical diagnostic probes
+
+`benchmarks/audit_probes_legacy.py` preserves the original PR #5 defect-reproduction audit. It deliberately asserts historical bugs (including the removed `_reset` helper), so it is not a regression test for current code. To reproduce, use the original audit commit `1780b5f9994be44e35a54331f6c2f1c4d8a9cb55` and its original test suite in a separate checkout. Current CI uses `tests/test_accounting_regression.py`, `tests/test_retrieval_regression.py`, the other product tests and the dedicated maintenance/retrieval/router benchmarks.
