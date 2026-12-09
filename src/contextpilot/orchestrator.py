@@ -155,8 +155,8 @@ def run_agent(root: Path, task: str, agent: str, execute: bool, check: bool, rev
         prompt = ("The user replied to your last message. Continue the same task in this project. "
                   "Do not commit or push. " + REPORT_RULE + "\n\nUser reply:\n" + task)
     else:
-        prompt = ("The ContextPilot bundle below already did the search. Start from its exact matches and "
-                  "likely files; widen the search only if they are not enough. Verify code before editing, "
+        prompt = ("The ContextPilot bundle below contains optional discovery hints. Use them when helpful; "
+                  "native search and source inspection remain available. Verify code before editing, "
                   "preserve unrelated behavior, do not commit or push. If needed use ctxp expand "
                   "or contextpilot_expand_context via MCP. " + REPORT_RULE + "\n\n" + bundle)
     started = time.monotonic()

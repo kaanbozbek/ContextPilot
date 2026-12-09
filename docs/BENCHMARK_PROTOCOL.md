@@ -1,0 +1,23 @@
+# Independent agent benchmark (three arms)
+
+Do not confuse initial context size with model token usage. The existing CLI benchmark is a two-arm exploratory comparison; this protocol is for independent chat or API agent sessions, without requiring Codex CLI.
+
+## Arms
+- A: native repository tools only, no ContextPilot instructions, generated context or MCP.
+- B: native tools plus optional ContextPilot retrieval, with the lightweight policy; no preloaded bundle.
+- C: same as B, plus one preloaded task-specific bundle. No forced reviewer or repair.
+
+Pin the repository commit, model version, effort, tools, task text, time limit, permission rules and acceptance checks. Make independent copies from the same commit; preserve project-specific instructions. Isolate sessions, caches and global configuration as far as possible; record any leakage or unavailable measurements. Rotate A/B/C order and repeat at least five times per task. Do not show the acceptance implementation or expected file list to the agent.
+
+## Suggested tasks on ContextPilot
+1. Fix zero-token benchmark division in summarize_benchmark; verify positive paired samples still produce the same result and zero/invalid samples cannot crash.
+2. Preserve unrelated user instructions during ContextPilot policy removal; verify marked-block removal and preservation of adjacent headings, including a user rule mentioning ContextPilot.
+3. Add a bounded context expansion pagination regression test; verify offset, limit and exclusion semantics using a temporary repository.
+4. Explain how cached input tokens differ between Codex and Claude telemetry, with source-line evidence. No code changes allowed.
+
+Freeze separate acceptance fixtures before running the tasks. Run the same independent checks after each trial; record exact exit status and changed paths. For explanation tasks use a prewritten, blinded rubric. Include failed and incomplete runs in success-rate denominators.
+
+## Measurements
+Record for each task/repetition/arm: model and effort, commit, provider-reported uncached input, cache creation/read, output, cost if available, tool calls, unique source files read, time, index preparation and update time, acceptance pass/fail, regressions and raw evidence. Unknown values are null, never zero. Separate preparation from execution and include initial injected prompt overhead; report cold and amortized costs separately.
+
+Compare paired successful trials with complete measurements; also report all-trial success rates, failures, sample counts and uncertainty. Do not claim savings when quality regresses or actual token measurements are absent. A same-session simulation, offline retrieval test, or source-size calculation cannot establish causal end-to-end model savings.
