@@ -13,7 +13,7 @@ from .intent import classify_intent
 from .impact import classify_changed_files
 from .test_impact import detect_test_commands
 from .runview import agent_message
-from .usage_budget import TokenBudget
+from .usage_budget import TokenBudget, provider_usage
 from .repair import (MAX_REPAIRS, check_state, combine_usage, failure_signature,
                      public_checks, repair_prompt, stop_reason)
 
@@ -41,25 +41,8 @@ def agent_command(executable: str, agent: str, resume: str | None = None) -> lis
 
 
 def parse_usage(agent: str, output: str) -> dict:
-    """Provider-reported fields only; missing values are not zero."""
-    if agent == "codex":
-        usage = {}
-        for line in output.splitlines():
-            try:
-                event = json.loads(line)
-            except ValueError:
-                continue
-            if isinstance(event, dict) and event.get("type") == "turn.completed":
-                for key, value in (event.get("usage") or {}).items():
-                    if isinstance(value, int) and not isinstance(value, bool):
-                        usage[key] = usage.get(key, 0) + value
-        return usage
-    try:
-        event = json.loads(output)
-    except ValueError:
-        return {}
-    usage = (event.get("usage") or {}) if isinstance(event, dict) else {}
-    return {k: v for k, v in usage.items() if isinstance(v, (int, float)) and not isinstance(v, bool)}
+    """Shared strict provider accounting for runner, budget and benchmark."""
+    return provider_usage(agent, output)
 
 
 def changed_paths(root: Path) -> list[str]:
@@ -224,14 +207,14 @@ def run_agent(root: Path, task: str, agent: str, execute: bool, check: bool, rev
                 plan = list(dict.fromkeys(plan + detected_checks(root, paths)))
         checks = public_checks(checks)
         log_info(f"Repair loop stopped: {repair_data['status']}")
-    elif check and result.returncode == 0:
+    elif check and result.returncode == 0 and not message["is_error"] and not denials:
         checks = run_checks(root, paths)
     print(result.stdout)
     from .specialists import select_specialist, run_review
     import uuid
     role = select_specialist(task) if review else None
     review_data = {"requested": review, "role": role, "status": "skipped", "usage": {}}
-    review_eligible = bool(role and paths and result.returncode == 0
+    review_eligible = bool(role and paths and result.returncode == 0 and not message["is_error"] and not denials
                            and (not repair or repair_data["status"] == "passed"))
     review_blocked = budget.block_reason("review") if review_eligible else None
     if review_blocked:
@@ -245,14 +228,20 @@ def run_agent(root: Path, task: str, agent: str, execute: bool, check: bool, rev
             review_usage = parse_usage(agent, reviewed.stdout)
             budget.record("review", review_usage, reported_total=review_message.get("total_tokens"))
             turns.append(review_message["num_turns"])
-            review_data.update(status="completed" if reviewed.returncode == 0 else "failed",
+            review_data.update(status="completed" if reviewed.returncode == 0 and not review_message["is_error"] and not review_message["denials"] else "failed",
                                usage=review_usage,
                                text=(review_message["text"] if review_message["parsed"] else reviewed.stdout)[-6000:])
         except (OSError, subprocess.TimeoutExpired) as exc:
             review_data["status"] = "error"
             budget.record("review", {})
             log_error(f"Specialist review did not complete: {exc}")
+    failed = bool(result.returncode or message["is_error"] or denials
+                  or review_data["status"] in ("failed", "error")
+                  or (repair and repair_data["status"] != "passed")
+                  or (token_budget is not None and (budget.blocked or budget.state() in ("exceeded", "usage_unavailable")))
+                  or (check and (not checks or any(c["status"] != "passed" for c in checks))))
     telemetry = {"run_id": str(uuid.uuid4()), "review": review_data,
+                 "runner_exit_code": int(failed),
                  "token_budget": budget.report(),
                  "repair": repair_data, "usage_complete": budget.complete,
                  "attempt_usage": usage_records,
@@ -274,7 +263,7 @@ def run_agent(root: Path, task: str, agent: str, execute: bool, check: bool, rev
     if _record_callback is not None:
         _record_callback(telemetry)
     print(json.dumps(telemetry, indent=2))
-    if result.returncode or message["is_error"] or (_workflow and denials) or review_data["status"] in ("failed", "error"):
+    if result.returncode or message["is_error"] or denials or review_data["status"] in ("failed", "error"):
         return 1
     if repair and repair_data["status"] != "passed":
         return 1

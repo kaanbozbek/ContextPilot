@@ -13,6 +13,8 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
+from .usage_budget import claude_usage, provider_usage, token_total
+
 _ANSI = re.compile(r"\x1b\[[0-9;]*m")
 _LOG = re.compile(r"^\[(ERROR|WARN |INFO | OK  )\]\s?(.*)$")
 _REVIEW = re.compile(r"(?:^|\n)Specialist review \(([\w-]+)\):\n")
@@ -36,25 +38,8 @@ def log_level(line: str) -> str | None:
     return {"ERROR": "error", "WARN": "warn", "INFO": "info", "OK": "ok"}[match.group(1).strip()]
 
 
-def _int(value) -> int:
-    return value if isinstance(value, int) and not isinstance(value, bool) else 0
-
-
 def claude_total_tokens(event: dict) -> int | None:
-    """All tokens processed in a Claude run, sub-agents included.
-
-    `modelUsage` aggregates every model call of the session (sub-agents too);
-    the top-level `usage` only covers the main agent, which under-counts runs
-    that delegate. Falls back to `usage` when `modelUsage` is absent."""
-    models = event.get("modelUsage")
-    if isinstance(models, dict) and models:
-        return sum(_int(m.get(k)) for m in models.values() if isinstance(m, dict)
-                   for k in ("inputTokens", "outputTokens", "cacheReadInputTokens", "cacheCreationInputTokens"))
-    usage = event.get("usage")
-    if isinstance(usage, dict) and usage:
-        return sum(_int(usage.get(k)) for k in ("input_tokens", "output_tokens", "cache_read_input_tokens",
-                                                 "cache_creation_input_tokens"))
-    return None
+    return token_total("claude", claude_usage(event))
 
 
 def agent_message(raw: str) -> dict:
@@ -80,7 +65,7 @@ def agent_message(raw: str) -> dict:
             out["denials"] = [{"tool": d.get("tool_name", "?"), "input": d.get("tool_input") or {}}
                               for d in event.get("permission_denials") or [] if isinstance(d, dict)]
             return out
-    texts, total, turns = [], 0, 0
+    texts, turns = [], 0
     for line in (raw or "").splitlines():
         try:
             event = json.loads(line)
@@ -90,15 +75,15 @@ def agent_message(raw: str) -> dict:
             continue
         if event.get("type") == "thread.started" and isinstance(event.get("thread_id"), str):
             out["session_id"] = event["thread_id"]
-        if event.get("type") == "turn.completed" and isinstance(event.get("usage"), dict):
-            # Codex: cached_input_tokens is a subset of input_tokens.
-            total += _int(event["usage"].get("input_tokens")) + _int(event["usage"].get("output_tokens"))
+        if event.get("type") == "turn.failed":
+            out["is_error"] = True
+        if event.get("type") == "turn.completed":
             turns += 1
         item = event.get("item")
         if isinstance(item, dict) and item.get("type") in ("agent_message", "assistant_message") and item.get("text"):
             texts.append(str(item["text"]).strip())
     if turns:
-        out.update(total_tokens=total, num_turns=turns)
+        out.update(total_tokens=token_total("codex", provider_usage("codex", raw)), num_turns=turns)
     if texts:
         out.update(parsed=True, text="\n\n".join(texts))
     return out
