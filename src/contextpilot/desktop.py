@@ -945,7 +945,7 @@ def main() -> int:
         update_reply_bar()
         when = _local_time(record.get("timestamp", ""))
         result_sub.configure(text=f"{record.get('agent', '?').capitalize()} · {record.get('mode', '?')} mode · {when}")
-        agent_ok = record.get("agent_exit_code") == 0
+        agent_ok = record.get("runner_exit_code", record.get("agent_exit_code")) == 0
         label, tone = _checks_summary(record)
         if not agent_ok:
             set_badge("Agent failed", "err")
@@ -1265,7 +1265,7 @@ def main() -> int:
             iid = record.get("run_id") or f"legacy-{i}"
             history_runs[iid] = record
             checks, tone = _checks_summary(record)
-            row_tone = "err" if record.get("agent_exit_code") not in (0, None) else ("warn" if tone in ("warn", "err") else "")
+            row_tone = "err" if record.get("runner_exit_code", record.get("agent_exit_code")) not in (0, None) else ("warn" if tone in ("warn", "err") else "")
             rv = record.get("review") or {}
             task_label = (record.get("task") or "—").replace("\n", " ")[:90]
             if record.get("kind") == "reply":
@@ -1289,7 +1289,7 @@ def main() -> int:
         rv = record.get("review") or {}
         chunks = [((record.get("task") or "Untitled run") + "\n", ("h1",)),
                   (f"{_local_time(record.get('timestamp', ''))} · {record.get('agent', '?')} · "
-                   f"{_duration(record.get('duration_seconds'))} · exit {record.get('agent_exit_code', '?')} · "
+                   f"{_duration(record.get('duration_seconds'))} · exit {record.get('runner_exit_code', record.get('agent_exit_code', '?'))} · "
                    f"{_num(_tokens(record))} tokens · {_turns(record)} turns\n", ("muted",))]
         if record.get("summary"):
             chunks += [("Agent report\n", ("h2",))] + markdown_chunks(record["summary"].strip())

@@ -155,23 +155,31 @@ def compute_token_report(root: Path) -> dict:
         "reduction_full_vs_repomix_pct": reduction(repomix_tokens, full_tokens_est),
         "exact_count_available": typical_tokens_exact is not None,
         "measured": measured_savings(root),
+        "benchmark_quality": measured_quality(root),
     }
 
 
-def measured_savings(root: Path) -> dict | None:
-    """Real agent token use from `ctxp benchmark` (plain agent vs `ctxp run`
-    on the same tasks), or None until a benchmark has run."""
+def _benchmark_rows(root: Path) -> list:
+    """Read historical rows without trusting malformed records."""
     import json
     path = root / ".ai-context" / "benchmark.jsonl"
     if not path.is_file():
-        return None
+        return []
     rows = []
     for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
         try:
             rows.append(json.loads(line))
         except ValueError:
             continue
-    return summarize_benchmark(rows)
+    return rows
+
+
+def measured_savings(root: Path) -> dict | None:
+    return summarize_benchmark(_benchmark_rows(root))
+
+
+def measured_quality(root: Path) -> dict:
+    return benchmark_quality(_benchmark_rows(root))
 
 
 def _latest_benchmark(rows: list) -> list[dict]:
@@ -298,6 +306,9 @@ def run_tokens_command(root: Path) -> int:
             print(f"  {label + ':':<34} {val}% smaller")
 
     measured = report["measured"]
+    if report["benchmark_quality"]:
+        print("\nLatest benchmark attempts (including failed or unverified runs):")
+        print(json.dumps(report["benchmark_quality"], indent=2))
     print("\nMeasured agent token use (ctxp benchmark; total tokens incl. subagents and cache):")
     if measured:
         for task in measured["tasks"]:

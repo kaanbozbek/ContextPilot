@@ -1,6 +1,7 @@
 """Rank bounded matches by distinct task terms and filename evidence."""
 from __future__ import annotations
 from collections import defaultdict
+from contextlib import closing
 import sqlite3
 import re
 from pathlib import Path
@@ -79,7 +80,7 @@ def _index_symbols(root: Path, names: list[str]) -> list[str]:
         return []
     variants = [v for n in names for v in (n, n + "()")]
     try:
-        with sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True, timeout=1) as conn:
+        with closing(sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True, timeout=1)) as conn:
             rows = conn.execute(
                 "SELECT DISTINCT s.file_path, s.name, f.size_bytes, f.mtime "
                 "FROM symbols s JOIN files f ON s.file_path = f.path WHERE s.name IN ("
@@ -165,11 +166,15 @@ def rank_files(root: Path, task: str, limit: int = 12) -> list[str]:
     root = root.resolve()
     candidates = [p.replace("\\", "/") for p in _filename_candidates(root)]
     explicit = []
+    # Explicit paths must work beyond the bounded filename inventory.
+    for value in re.findall(r"(?<![\w./-])[\w.-]+(?:/[\w.-]+)+", task.replace("\\", "/")):
+        if _valid(root, value):
+            explicit.append(value)
     for path in candidates:
         if _valid(root, path) and (re.search(r"(?<![\w./-])" + re.escape(path) + r"(?![\w./-])", task)
                                   or ("/" in path and re.search(r"(?<![\w./-])" + re.escape(Path(path).name) + r"(?![\w./-])", task))):
             explicit.append(path)
-    explicit.sort(key=_source_order)
+    explicit = sorted(set(explicit), key=_source_order)
     names = _identifiers(task)
     # Plain named functions/classes can also benefit from the index.
     indexed = _index_symbols(root, names or technical_terms(task)[:8])
