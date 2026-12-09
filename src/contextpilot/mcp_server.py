@@ -60,6 +60,13 @@ def build_server():
     try:
         from mcp.server.fastmcp import FastMCP
     except ImportError as exc:  # pragma: no cover
+        from importlib.util import find_spec
+        if find_spec("mcp") is not None:
+            # mcp 2.x renamed FastMCP to MCPServer; this server targets 1.x.
+            raise SystemExit(
+                "The installed 'mcp' package is not compatible (2.x or later). "
+                "Run: pip install 'mcp>=1.2,<2'"
+            ) from exc
         raise SystemExit(
             "The 'mcp' package isn't installed. Run: pip install 'contextpilot[mcp]'"
         ) from exc

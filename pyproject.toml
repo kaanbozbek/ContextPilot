@@ -27,7 +27,8 @@ contextpilot = "contextpilot.cli:main"
 ctxp-ui = "contextpilot.desktop:main"
 
 [project.optional-dependencies]
-mcp = ["mcp>=1.2"]
+# mcp 2.x removed mcp.server.fastmcp (FastMCP -> MCPServer); the server targets 1.x.
+mcp = ["mcp>=1.2,<2"]
 
 [project.urls]
 Homepage = "https://github.com/kaanbozbek/ContextPilot"

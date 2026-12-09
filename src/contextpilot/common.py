@@ -298,8 +298,11 @@ def _write_marked_block_raw(path: Path, begin: str, end: str, content: str, labe
 # ---------------------------------------------------------------------------
 
 def run(cmd: list[str], cwd: Path | None = None, capture: bool = True) -> subprocess.CompletedProcess:
+    # Never inherit stdin: under `ctxp mcp` it is the JSON-RPC stream, and tools
+    # like ripgrep search a piped stdin instead of the working directory.
     return subprocess.run(
         cmd, cwd=cwd, capture_output=capture, text=True, encoding='utf-8', errors='replace',
+        stdin=subprocess.DEVNULL,
     )
 
 

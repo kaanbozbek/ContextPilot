@@ -1,3 +1,4 @@
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -55,3 +56,37 @@ class RetrievalRegressionTests(unittest.TestCase):
             self.assertIn("app.py", b)
             self.assertLessEqual(estimate_tokens(b), 300)
             self.assertNotIn("## Timestamp", b)
+
+
+class PipedStdinSearchTests(unittest.TestCase):
+    """`ctxp mcp` runs with stdin as the JSON-RPC pipe; ripgrep without an
+    explicit path searches a piped stdin instead of the project."""
+
+    def test_search_ignores_open_stdin_pipe(self):
+        import os
+        import subprocess
+        import sys
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / "worker.py").write_text("def needle_symbol(): pass\n")
+            code = ("import json, sys; from pathlib import Path; "
+                    "from contextpilot.search import smart_search; "
+                    "print(json.dumps(smart_search(Path(sys.argv[1]), 'needle_symbol').files))")
+            env = {**os.environ, "PYTHONPATH": os.pathsep.join(
+                p for p in [str(Path(__file__).resolve().parents[1] / "src"), os.environ.get("PYTHONPATH", "")] if p)}
+            proc = subprocess.Popen([sys.executable, "-c", code, str(root)], stdin=subprocess.PIPE,
+                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env)
+            try:
+                # Keep stdin open (never write or close it) while the search runs;
+                # output is tiny, so wait() cannot deadlock on full pipes.
+                proc.wait(timeout=60)
+                out, err = proc.stdout.read(), proc.stderr.read()
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                self.fail("smart_search blocked on an open stdin pipe")
+            finally:
+                proc.stdin.close()
+                proc.stdout.close()
+                proc.stderr.close()
+            self.assertEqual(proc.returncode, 0, err)
+            self.assertEqual(json.loads(out.strip().splitlines()[-1]), ["worker.py"])
