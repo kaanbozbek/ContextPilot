@@ -26,7 +26,7 @@ from .common import (
     log_step,
     timestamp,
     update_latest_impact,
-    write_marked_block,
+    write_agent_policy,
 )
 from .graphify import install_graphify_if_missing, run_graphify_codeonly
 from .integrations import generate_integration_map
@@ -85,9 +85,9 @@ def generate_v3_files(root: Path) -> None:
 
 def generate_policy_files(root: Path) -> None:
     log_step("Writing AGENTS.md policy block")
-    write_marked_block(root / "AGENTS.md", "agent-context-policy", content.AGENTS_MD_BLOCK)
+    write_agent_policy(root / "AGENTS.md", "agent-context-policy", content.AGENTS_MD_BLOCK)
     log_step("Writing CLAUDE.md policy block")
-    write_marked_block(root / "CLAUDE.md", "claude-code-instructions", content.CLAUDE_MD_BLOCK)
+    write_agent_policy(root / "CLAUDE.md", "claude-code-instructions", content.CLAUDE_MD_BLOCK)
 
 
 def write_bootstrap_meta(root: Path, types: list[str], graphify_ok: bool, repomix_ok: bool) -> None:

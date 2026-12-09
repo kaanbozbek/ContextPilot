@@ -221,6 +221,34 @@ def write_contextpilot_block(path: Path, content: str) -> None:
     _write_marked_block_raw(path, _CONTEXTPILOT_BEGIN, _CONTEXTPILOT_END, content, label="ContextPilot managed section")
 
 
+
+def write_agent_policy(path: Path, marker: str, content: str) -> None:
+    """Consolidate old bootstrap and integration policies into one owned block."""
+    if not path.is_file():
+        write_contextpilot_block(path, content)
+        return
+    existing = path.read_text(encoding="utf-8")
+    pairs = [(_CONTEXTPILOT_BEGIN, _CONTEXTPILOT_END)]
+    for prefix in ("ctxp", "ai-context"):
+        pairs.append((f"<!-- {prefix}:begin:{marker} -->", f"<!-- {prefix}:end:{marker} -->"))
+    pattern = re.compile("|".join(re.escape(begin) + r".*?" + re.escape(end) + r"\n?"
+                                  for begin, end in pairs), re.DOTALL)
+    block = f"{_CONTEXTPILOT_BEGIN}\n{content.strip()}\n{_CONTEXTPILOT_END}\n"
+    matches = list(pattern.finditer(existing))
+    if not matches:
+        write_contextpilot_block(path, content)
+        return
+    first = matches[0].start()
+    updated = pattern.sub(lambda match: block if match.start() == first else "", existing)
+    if updated == existing:
+        return
+    if OPTS.dry_run:
+        log_info(f"[dry-run] would consolidate ContextPilot policy in {path}")
+        return
+    backup_file(path)
+    path.write_text(updated, encoding="utf-8")
+
+
 def _write_marked_block_raw(path: Path, begin: str, end: str, content: str, label: str,
                              legacy_begin: str | None = None, legacy_end: str | None = None) -> None:
     block = f"{begin}\n{content.strip()}\n{end}\n"

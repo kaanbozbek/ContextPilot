@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import content
-from .common import OPTS, emit_generated, ensure_dir, log_info, write_contextpilot_block
+from .common import OPTS, emit_generated, ensure_dir, log_info, write_agent_policy, write_contextpilot_block
 
 _MCP_DIR = "mcp"
 
@@ -44,7 +44,7 @@ def _has_block(path: Path) -> bool:
 
 
 def apply_codex(root: Path) -> None:
-    write_contextpilot_block(root / "AGENTS.md", content.CONTEXTPILOT_AGENTS_BLOCK)
+    write_agent_policy(root / "AGENTS.md", "agent-context-policy", content.CONTEXTPILOT_AGENTS_BLOCK)
 
 
 def check_codex(root: Path) -> ToolIntegrationStatus:
@@ -59,9 +59,7 @@ def check_codex(root: Path) -> ToolIntegrationStatus:
         mcp_supported=True,
         mcp_auto_config_supported=False,
         mcp_template=f".ai-context/{_MCP_DIR}/codex.example.toml",
-        first_prompt="Follow AGENTS.md. Start from `.ai-context/current-task.md`, "
-                     "`.ai-context/latest-impact.md`, and `.ai-context/current-bundle.md`. "
-                     "Use `ctxp search` instead of broad grep.",
+        first_prompt="Use native tools or ContextPilot when additional repository context helps.",
         docs=["AGENTS.md", ".ai-context/current-task.md", ".ai-context/latest-impact.md",
               ".ai-context/current-bundle.md", ".ai-context/symbol-map.md"],
         status="ready" if exists else "missing",
@@ -69,7 +67,7 @@ def check_codex(root: Path) -> ToolIntegrationStatus:
 
 
 def apply_claude(root: Path) -> None:
-    write_contextpilot_block(root / "CLAUDE.md", content.CONTEXTPILOT_CLAUDE_BLOCK)
+    write_agent_policy(root / "CLAUDE.md", "claude-code-instructions", content.CONTEXTPILOT_CLAUDE_BLOCK)
     emit_generated(root / ".claude" / "skills" / "contextpilot" / "SKILL.md", content.CONTEXTPILOT_CLAUDE_SKILL_MD)
 
 
@@ -92,7 +90,7 @@ def check_claude(root: Path) -> ToolIntegrationStatus:
         mcp_supported=True,
         mcp_auto_config_supported=False,
         mcp_template=f".ai-context/{_MCP_DIR}/claude-code.example.json",
-        first_prompt="Use ContextPilot. Start from current-task/latest-impact/current-bundle.",
+        first_prompt="Use ContextPilot when additional repository context helps.",
         docs=["CLAUDE.md", ".claude/skills/contextpilot/SKILL.md", ".ai-context/current-task.md",
               ".ai-context/latest-impact.md", ".ai-context/current-bundle.md"],
         status="partial" if created else "missing",
@@ -124,8 +122,7 @@ def check_copilot(root: Path) -> ToolIntegrationStatus:
         mcp_supported=True,
         mcp_auto_config_supported=False,
         mcp_template=f".ai-context/{_MCP_DIR}/copilot.example.json",
-        first_prompt="Follow `.github/copilot-instructions.md`. Use ContextPilot current task, "
-                     "latest impact, bundle and symbol map.",
+        first_prompt="Use ContextPilot when additional repository context helps.",
         docs=[".github/copilot-instructions.md", ".github/instructions/contextpilot.instructions.md",
               ".ai-context/current-task.md", ".ai-context/latest-impact.md"],
         status="partial" if created else "missing",
@@ -152,8 +149,7 @@ def check_antigravity(root: Path) -> ToolIntegrationStatus:
         mcp_supported=True,
         mcp_auto_config_supported=False,
         mcp_template=f".ai-context/{_MCP_DIR}/antigravity.example.json",
-        first_prompt="Use the ContextPilot skill. Start with `.ai-context/current-task.md`, "
-                     "then latest impact and bundle.",
+        first_prompt="Use the ContextPilot skill if additional repository context helps.",
         docs=[".agents/skills/contextpilot/SKILL.md", ".ai-context/current-task.md", ".ai-context/latest-impact.md"],
         # Always "manual_required": which skill path a given Antigravity version honors is
         # not something this tool can verify from the repo alone.
