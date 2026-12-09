@@ -25,6 +25,20 @@ REPORT_RULE = ("Do not spawn subagents for small tasks. End with a short plain r
                "will continue this session.")
 
 
+def bypass_location(root: Path, task: str, targets) -> str:
+    """One line naming the declaration the router already verified, so a
+    localized task skips the agent's own search turn. Empty if unknown."""
+    if not targets:
+        return ""
+    from .ranking import _identifiers, declaration_anchor
+    from .test_impact import targeted_test_commands
+    target = targets[0]
+    anchor = declaration_anchor(root, target, _identifiers(task))
+    line = f"Location (verified): `{target}`" + (f" L{anchor[0]}: {anchor[1][:90]}" if anchor else "")
+    tests = targeted_test_commands(root, [target], limit=2)
+    return line + (f"\nTargeted check: `{tests[0]}`" if tests else "")
+
+
 def agent_command(executable: str, agent: str, resume: str | None = None, model: str | None = None) -> list[str]:
     """`resume` continues an earlier agent session (Claude session id /
     Codex thread id) so the user can answer the agent's question."""
@@ -160,6 +174,9 @@ def run_agent(root: Path, task: str, agent: str, execute: bool, check: bool, rev
                   "Do not commit or push. " + REPORT_RULE + "\n\nUser reply:\n" + task)
     elif route.mode == "bypass":
         prompt = task + "\n\nDo not commit or push. " + REPORT_RULE
+        location = bypass_location(root, task, route.verified_targets)
+        if location:
+            prompt += "\n\n" + location
     else:
         prompt = ("The ContextPilot bundle below contains optional discovery hints. Use them when helpful; "
                   "native search and source inspection remain available. Verify code before editing, "

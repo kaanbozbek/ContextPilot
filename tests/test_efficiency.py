@@ -33,7 +33,9 @@ class EfficiencyTests(unittest.TestCase):
             subprocess.run(["git", "add", "-A"], cwd=root, check=True)
             self.assertEqual(exact_matches(root, "Rename 'Old Lab'"), [("app.py", 1, "TITLE = 'Old Lab'")])
             bundle = build_bundle(root, "Rename 'Old Lab' to 'New'", "auto")
-            self.assertIn("`app.py:1`", bundle)
+            # The exact match is the file's line anchor; it is not repeated below.
+            self.assertIn("`app.py` L1: TITLE = 'Old Lab'", bundle)
+            self.assertEqual(bundle.count("TITLE = 'Old Lab'"), 1)
             self.assertNotIn("Recommended First Reads", bundle)
             self.assertLess(len(bundle), 3000)
 
