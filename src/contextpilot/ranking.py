@@ -1,10 +1,11 @@
 """Rank bounded matches by distinct task terms and filename evidence."""
 from __future__ import annotations
 from collections import defaultdict
+import sqlite3
 import re
 from pathlib import Path
 from .intent import technical_terms, fold
-from .common import iter_source_files, should_ignore_path, run
+from .common import iter_source_files, should_ignore_path, run, safe_read_text, is_git_repo
 from .search import smart_search
 
 # Question and filler words that match almost every file and only add noise.
@@ -21,7 +22,7 @@ _BINARY = {".png", ".jpg", ".jpeg", ".gif", ".ico", ".webp", ".pdf", ".woff", ".
 
 
 def _skip(path: str) -> bool:
-    return (path.startswith(_SKIP_PREFIXES) or path in _SKIP_NAMES or ".bak." in path or "/.trash/" in path
+    return (path == ".git" or path.startswith(_SKIP_PREFIXES) or path in _SKIP_NAMES or ".bak." in path or "/.trash/" in path
             or Path(path).suffix.casefold() in _BINARY)
 
 
@@ -47,32 +48,153 @@ def _variants(word: str) -> set[str]:
     return {normalized, normalized[:-1]} if len(normalized) > 4 and normalized.endswith("s") else {normalized}
 
 
+def _valid(root: Path, path: str) -> bool:
+    if not path or Path(path).is_absolute() or _skip(path) or should_ignore_path(path):
+        return False
+    try:
+        file = root / path
+        return (not file.is_symlink() and file.is_file()
+                and file.resolve().is_relative_to(root.resolve()))
+    except OSError:
+        return False
+
+
+def _source_order(path: str) -> tuple:
+    parts = Path(path).parts
+    test = any(p in ("tests", "test", "__tests__") for p in parts) or Path(path).name.startswith("test_")
+    docs = Path(path).suffix.casefold() in (".md", ".rst", ".txt") or "docs" in parts
+    return (docs, test, path.casefold(), path)
+
+
+def _identifiers(task: str) -> list[str]:
+    # Keep complete snake_case/camelCase identifiers rather than splitting
+    # them into ubiquitous words such as "context", "usage", or "token".
+    return list(dict.fromkeys(w for w in re.findall(r"\b[A-Za-z_][A-Za-z0-9_]{2,}\b", task)
+                              if "_" in w or re.search(r"[a-z][A-Z]", w)))[:12]
+
+
+def _index_symbols(root: Path, names: list[str]) -> list[str]:
+    db = root / ".ai-context" / "index.sqlite"
+    if not names or not db.is_file() or db.is_symlink() or not db.resolve().is_relative_to(root.resolve()):
+        return []
+    variants = [v for n in names for v in (n, n + "()")]
+    try:
+        with sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True, timeout=1) as conn:
+            rows = conn.execute(
+                "SELECT DISTINCT s.file_path, s.name, f.size_bytes, f.mtime "
+                "FROM symbols s JOIN files f ON s.file_path = f.path WHERE s.name IN ("
+                + ",".join("?" for _ in variants) + ") LIMIT 300", variants).fetchall()
+    except (sqlite3.Error, OSError):
+        return []
+    result = []
+    for path, name, size, mtime in rows:
+        if not _valid(root, path):
+            continue
+        try:
+            stat = (root / path).stat()
+            if stat.st_size != size or stat.st_mtime != mtime:
+                continue
+            # Validate the actual declaration, so stale metadata is only a hint.
+            text = safe_read_text(root / path) or ""
+            if _declares(text, name.removesuffix("()")):
+                result.append(path)
+        except OSError:
+            continue
+    return sorted(set(result), key=_source_order)
+
+
+def _declares(text: str, name: str) -> bool:
+    pattern = (r"(?m)^\s*(?:(?:export|default|public|private|protected|static|async|abstract|final)\s+)*"
+               r"(?:def|function|class|interface|type|const|let|var|func)\s+" + re.escape(name) + r"\b")
+    go_method = r"(?m)^\s*func\s+\([^)]*\)\s+" + re.escape(name) + r"\s*\("
+    return bool(re.search(pattern, text) or re.search(go_method, text))
+
+
+def _symbol_evidence(root: Path, names: list[str], candidates: list[str]) -> tuple[list[str], list[str]]:
+    if not names:
+        return [], []
+    indexed = _index_symbols(root, names)
+    refs: set[str] = set(indexed)
+    # A single Git query for all exact identifiers, before lexical searches.
+    try:
+        args = ["git", "grep", "-l", "-z", "-I", "-F"]
+        for name in names:
+            args += ["-e", name]
+        result = run(args + ["--", "."], cwd=root)
+        if result.returncode == 0:
+            refs.update(result.stdout.split("\0"))
+    except OSError:
+        pass
+    # Non-Git and untracked files: bounded fallback. An exact index hit still
+    # does not suppress fresh definitions in the current working tree.
+    if not refs or not is_git_repo(root):
+        refs.update(candidates[:4000])
+    else:
+        try:
+            untracked = run(["git", "ls-files", "--others", "--exclude-standard", "-z"], cwd=root)
+            if untracked.returncode == 0:
+                refs.update(untracked.stdout.split("\0")[:4000])
+        except OSError:
+            pass
+    definitions = []
+    references = []
+    patterns = [re.compile(r"(?<!\w)" + re.escape(n) + r"(?!\w)") for n in names]
+    for path in sorted(refs, key=_source_order)[:4000]:
+        if not _valid(root, path):
+            continue
+        try:
+            if (root / path).stat().st_size > 2_000_000:
+                continue
+        except OSError:
+            continue
+        text = safe_read_text(root / path) or ""
+        hits = sum(bool(p.search(text)) for p in patterns)
+        if not hits:
+            continue
+        declarations = sum(_declares(text, n) for n in names)
+        if declarations:
+            definitions.append((-declarations, _source_order(path), path))
+        else:
+            references.append((_source_order(path)[:2], -hits, path.casefold(), path))
+    return ([r[-1] for r in sorted(definitions)], [r[-1] for r in sorted(references)])
+
+
 def rank_files(root: Path, task: str, limit: int = 12) -> list[str]:
     if limit <= 0:
         return []
-    scores = defaultdict(float)
-    # A literal string from the task is stronger evidence than a loose word.
-    # Search bounded results through the existing cross-platform wrapper.
-    literals = re.findall(r'"([^"\n]{3,160})"|(?<!\w)' + r"'([^'\n]{3,160})'(?!\w)", task)
+    root = root.resolve()
+    candidates = [p.replace("\\", "/") for p in _filename_candidates(root)]
+    explicit = []
+    for path in candidates:
+        if _valid(root, path) and (re.search(r"(?<![\w./-])" + re.escape(path) + r"(?![\w./-])", task)
+                                  or ("/" in path and re.search(r"(?<![\w./-])" + re.escape(Path(path).name) + r"(?![\w./-])", task))):
+            explicit.append(path)
+    explicit.sort(key=_source_order)
+    names = _identifiers(task)
+    # Plain named functions/classes can also benefit from the index.
+    indexed = _index_symbols(root, names or technical_terms(task)[:8])
+    definitions, references = _symbol_evidence(root, names, candidates)
+    literals = re.findall(r'"([^"\n]{3,160})"|(?<!\w)' + r"'([^'\n]{3,160})'(?!\w)|\x60([^\x60\n]{3,160})\x60", task)
     exact = []
-    for pair in literals[:4]:
-        phrase = next((part for part in pair if part), "")
+    for group in literals[:4]:
+        phrase = next(p for p in group if p)
         for match in smart_search(root, phrase, limit=60).matches:
             path = match.path.replace("\\", "/")
-            if not _skip(path) and not should_ignore_path(path) and path not in exact:
+            if _valid(root, path) and path not in exact:
                 exact.append(path)
-    if len(exact) >= limit:
-        return exact[:limit]
+    exact.sort(key=_source_order)
+    strong = list(dict.fromkeys(explicit + definitions + indexed + exact))
+    # A precise task does not need eight noisy filename/word matches.
+    # Include bounded code references, but don't fill unused slots with docs.
+    if strong and (names or explicit or exact):
+        code_refs = [p for p in references if not _source_order(p)[0]]
+        return list(dict.fromkeys(strong + code_refs))[:limit]
+
+    scores = defaultdict(float)
     terms = [t for t in technical_terms(task) if t.casefold() not in _FILLER][:8]
-    # Whole filename words carry independent evidence. Avoid treating a
-    # ubiquitous content term as stronger than a named module.
     needles = [_variants(term) for term in terms]
-    for raw in _filename_candidates(root):
-        path = raw.replace("\\", "/")
-        file = root / path
-        if _skip(path) or should_ignore_path(path) or file.is_symlink() or not file.is_file():
-            continue
-        if not file.resolve().is_relative_to(root.resolve()):
+    for path in candidates:
+        if not _valid(root, path):
             continue
         words = set().union(*(_variants(w) for w in _filename_words(path)))
         matches = sum(bool(words & needle) for needle in needles)
@@ -80,9 +202,12 @@ def rank_files(root: Path, task: str, limit: int = 12) -> list[str]:
             scores[path] += 5.0 * matches
     for position, term in enumerate(terms):
         paths = {m.path.replace("\\", "/") for m in smart_search(root, term, limit=60).matches}
-        paths = {p for p in paths if not _skip(p) and not should_ignore_path(p)}
+        paths = {p for p in paths if _valid(root, p)}
         weight = 1.0 / (1.0 + position * 0.12)
         rarity = 1.0 / max(1, len(paths)) ** 0.5
         for path in paths:
             scores[path] += weight * rarity * (1 + 4 * (term.casefold() in Path(path).stem.casefold()))
-    return list(dict.fromkeys(exact + sorted(scores, key=lambda p: (-scores[p], p))))[:limit]
+    for path in scores:
+        if _source_order(path)[0]:
+            scores[path] *= 0.3
+    return list(dict.fromkeys(strong + sorted(scores, key=lambda p: (-scores[p], p))))[:limit]

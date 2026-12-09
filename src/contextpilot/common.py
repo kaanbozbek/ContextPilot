@@ -657,7 +657,7 @@ def should_ignore_path(rel_path: str) -> bool:
     """rel_path should be POSIX-style, relative to the project root."""
     p = rel_path.replace("\\", "/")
     parts = p.split("/")
-    if any(_is_skipped_dir_name(part) for part in parts[:-1]):
+    if any(_is_skipped_dir_name(part) for part in parts):
         return True
     name = parts[-1]
     for pat in IGNORE_PATTERNS:
