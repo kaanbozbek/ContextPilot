@@ -38,21 +38,67 @@ class EfficiencyTests(unittest.TestCase):
             self.assertLess(len(bundle), 3000)
 
     def test_summarize_benchmark(self):
-        def row(arm, tokens, rep, accepted=True, agent="claude"):
-            return dict(task_id="t", arm=arm, total_tokens=tokens, rep=rep, accepted=accepted,
-                        agent=agent, revision="sha", benchmark_id="b", exit_code=0 if accepted else 1)
-        rows = [row("plain", 100, 1), row("ctxp", 80, 1)]
-        self.assertEqual(summarize_benchmark(rows)["saving_pct"], 20.0)
-        rows += [row("plain", 100, 2), row("ctxp", 9999, 2, False)]
-        result = summarize_benchmark(rows)
-        self.assertIsNone(result["saving_pct"])
-        self.assertEqual(result["tasks"][0]["ctxp_success"], 1)
-        self.assertIsNone(summarize_benchmark([row("plain", 100, 1), row("ctxp", 10, 1, agent="codex")]))
-        self.assertIsNone(summarize_benchmark([row("plain", 0, 1), row("ctxp", 1, 1)]))
+        from contextpilot.tokens import benchmark_quality
+        def row(arm, value, rep, **kwargs):
+            return dict(schema_version=2, benchmark_id="b", source_commit="abc",
+                        agent="claude", model="pinned", cli_version="1", expected_tasks=1,
+                        expected_reps=2, task_id="t", task="fix bug", verifier_sha256="hash",
+                        verifier_exit_code=0, quality_status="passed", exit_code=0,
+                        arm=arm, total_tokens=value, rep=rep, **kwargs)
+        rows = [row("plain", 100, 1), row("ctxp", 80, 1),
+                row("plain", 300, 2), row("ctxp", 220, 2)]
+        self.assertEqual(summarize_benchmark(rows)["saving_pct"], 25.0)
+        bad = [dict(r) for r in rows]
+        bad[-1].update(exit_code=1, quality_status="failed", total_tokens=9999)
+        self.assertIsNone(summarize_benchmark(bad))
+        self.assertEqual(benchmark_quality(bad)["ctxp"]["known_tokens_including_failures"], 10079)
+        for mutation in ({"agent": "codex"}, {"benchmark_id": "other"},
+                         {"model": "different"}, {"total_tokens": 0},
+                         {"verifier_sha256": None}, {"quality_status": "unverified"},
+                         {"total_tokens": None}, {"rep": 1}):
+            bad = [dict(r) for r in rows]
+            bad[-1].update(mutation)
+            self.assertIsNone(summarize_benchmark(bad), mutation)
+        self.assertIsNone(summarize_benchmark(rows[:-1]))
+        self.assertIsNone(summarize_benchmark([]))
 
     def test_strip_contextpilot(self):
-        text = "# Project\nUse pnpm. ContextPilot optional.\n<!-- ctxp:begin:test -->\nManaged\n<!-- ctxp:end:test -->\n## Tests\nnpm test\n"
-        self.assertEqual(strip_contextpilot(text), "# Project\nUse pnpm. ContextPilot optional.\n## Tests\nnpm test")
+        text = "# Project\nUse pnpm.\n\n# ContextPilot Instructions\nRun ctxp bundle.\n## Tests\nnpm test\n"
+        self.assertEqual(strip_contextpilot(text), "# Project\nUse pnpm.\n\n## Tests\nnpm test")
+        self.assertEqual(strip_contextpilot("# ContextPilot\nctxp only\n"), "")
+
+    def test_mixed_instructions_are_preserved(self):
+        text = "# Project\nUse pytest.\nContextPilot is optional.\n"
+        self.assertEqual(strip_contextpilot(text), text.strip())
+
+    def test_fresh_clones_do_not_inherit_state_or_commits(self):
+        from contextpilot.benchmark import _fresh_clone, _git, _verify
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d) / "source"
+            root.mkdir()
+            git = lambda *a: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *a],
+                                            cwd=root, check=True, capture_output=True)
+            git("init", "-q")
+            (root / ".gitignore").write_text("scratch/\n")
+            (root / "app.py").write_text("x = 1\n")
+            git("add", ".")
+            git("commit", "-qm", "original")
+            sha = _git(root, "rev-parse", "HEAD").strip()
+            a, b = Path(d) / "a", Path(d) / "b"
+            _fresh_clone(root, a, sha)
+            (a / "scratch").mkdir()
+            (a / "scratch" / "state").write_text("dirty")
+            (a / "app.py").write_text("x = 2\n")
+            _git(a, "add", "app.py")
+            _git(a, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "unexpected")
+            self.assertEqual(_fresh_clone(root, b, sha), sha)
+            self.assertFalse((b / "scratch").exists())
+            self.assertEqual((b / "app.py").read_text(), "x = 1\n")
+            self.assertEqual(_git(b, "remote").strip(), "")
+            oracle = Path(d) / "oracle.py"
+            oracle.write_text("import sys\nfrom pathlib import Path\nsys.exit(0 if (Path(sys.argv[1]) / 'app.py').read_text().strip() == 'x = 2' else 1)\n")
+            self.assertEqual(_verify(a, oracle)["quality_status"], "passed")
+            self.assertEqual(_verify(b, oracle)["quality_status"], "failed")
 
     def test_benchmark_artifacts(self):
         with tempfile.TemporaryDirectory() as d:

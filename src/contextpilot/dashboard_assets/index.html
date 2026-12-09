@@ -405,17 +405,20 @@ function paintTokens(r) {
   let html = "<h1>Context Size &amp; Measured Savings</h1>";
   const m = r.measured;
   if (m) {
-    if (typeof m.saving_pct === "number") {
-      html += '<div class="token-reduction">' + Math.abs(m.saving_pct) + '% ' + (m.saving_pct >= 0 ? 'fewer' : 'more') + ' agent tokens (quality-gated)</div>';
-    } else {
-      html += '<div class="token-note">No quality-equivalent aggregate savings claim.</div>';
-    }
+    const word = m.saving_pct >= 0 ? "fewer" : "more";
+    html += `<div class="token-reduction">${Math.abs(m.saving_pct)}% ${word} agent tokens than a plain agent</div>`;
+    html += `<div class="token-note">Measured by <code>ctxp benchmark</code>: average total tokens per run (incl. subagents and cache reads), ${m.tasks.length} task(s): ` +
+      m.tasks.map(t => `<code>${t.task_id}</code> ${fmtNum(t.plain_avg)} → ${fmtNum(t.ctxp_avg)} (${t.saving_pct > 0 ? "+" : ""}${t.saving_pct}% saved)`).join(", ") + `.</div>`;
   } else {
-    html += `<div class="token-note">No measured savings yet. Run <code>ctxp benchmark</code> to compare a plain agent with <code>ctxp run</code> on your own tasks. The bars below compare sizes only.</div>`;
+    html += `<div class="token-note">No complete quality-verified savings claim. Run <code>ctxp benchmark --model ... --verify-script ...</code>. Legacy or failed experiments are not treated as savings.</div>`;
+  }
+  for (const arm of ["plain", "ctxp", "policy"]) {
+    const q = (r.benchmark_quality || {})[arm];
+    if (q) html += `<div class="token-note">${arm}: ${fmtNum(q.verified_passes)}/${fmtNum(q.attempts)} verified passes; ${fmtNum(q.known_tokens_including_failures)} known tokens including failures; ${fmtNum(q.unknown_usage)} missing usage.</div>`;
   }
   html += bar("raw", "Whole repo (raw, all text files)", raw, `${r.raw_repo.files} files`);
   html += bar("repomix", "Whole repo via Repomix (compressed)", rpx);
-  html += bar("ctxpilot", "Typical single task (Overview + one module + latest-impact)", typical, typicalLabel);
+  html += bar("ctxpilot", "Estimated initial task context", typical, typicalLabel);
   html += bar("ctxpilot", "Full .ai-context package (everything generated)", full, "reference ceiling, rarely all read at once");
 
   if (r.reduction_typical_vs_raw_repo_pct !== null) {

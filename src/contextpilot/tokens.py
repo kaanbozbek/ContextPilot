@@ -155,64 +155,117 @@ def compute_token_report(root: Path) -> dict:
         "reduction_full_vs_repomix_pct": reduction(repomix_tokens, full_tokens_est),
         "exact_count_available": typical_tokens_exact is not None,
         "measured": measured_savings(root),
+        "benchmark_quality": measured_quality(root),
     }
 
 
-def measured_savings(root: Path) -> dict | None:
-    """Real agent token use from `ctxp benchmark` (plain agent vs `ctxp run`
-    on the same tasks), or None until a benchmark has run."""
+def _benchmark_rows(root: Path) -> list:
+    """Read historical rows without trusting malformed records."""
     import json
     path = root / ".ai-context" / "benchmark.jsonl"
     if not path.is_file():
-        return None
+        return []
     rows = []
     for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
         try:
             rows.append(json.loads(line))
         except ValueError:
             continue
-    return summarize_benchmark(rows)
+    return rows
+
+
+def measured_savings(root: Path) -> dict | None:
+    return summarize_benchmark(_benchmark_rows(root))
+
+
+def measured_quality(root: Path) -> dict:
+    return benchmark_quality(_benchmark_rows(root))
+
+
+def _latest_benchmark(rows: list) -> list[dict]:
+    # Never pool historical data across agents, commits or experiments.
+    valid = [r for r in rows if isinstance(r, dict) and r.get("benchmark_id")]
+    if not valid:
+        return []
+    latest = valid[-1]["benchmark_id"]
+    return [r for r in valid if r["benchmark_id"] == latest]
+
+
+def _known_tokens(row: dict) -> bool:
+    value = row.get("total_tokens")
+    return type(value) is int and value >= 0
+
+
+def _passed(row: dict) -> bool:
+    return (row.get("quality_status") == "passed" and row.get("exit_code") == 0
+            and bool(row.get("verifier_sha256")) and row.get("verifier_exit_code") == 0
+            and not row.get("permission_denied") and not row.get("unexpected_commit"))
+
+
+def benchmark_quality(rows: list) -> dict:
+    """All recorded attempts, including failures and missing token counters."""
+    rows = _latest_benchmark(rows)
+    results = {}
+    for arm in ("plain", "ctxp", "policy"):
+        group = [r for r in rows if r.get("arm") == arm]
+        if not group:
+            continue
+        passed = sum(_passed(r) for r in group)
+        known = sum(r["total_tokens"] for r in group if _known_tokens(r))
+        unknown = sum(not _known_tokens(r) for r in group)
+        results[arm] = {"attempts": len(group), "verified_passes": passed,
+                        "failed_or_unverified": len(group) - passed,
+                        "known_tokens_including_failures": known, "unknown_usage": unknown,
+                        "tokens_per_verified_success": round(known / passed, 1) if passed and not unknown else None}
+    return results
 
 
 def summarize_benchmark(rows: list) -> dict | None:
-    """Compare matched, independently accepted repetitions; never pool agents or campaigns."""
-    from collections import defaultdict
-    groups = defaultdict(dict)
-    for r in rows:
-        if not isinstance(r, dict) or r.get("arm") not in ("plain", "ctxp"):
-            continue
-        if not all(isinstance(r.get(k), str) and r[k] for k in ("benchmark_id", "agent", "task_id", "revision")):
-            continue
-        if type(r.get("rep")) is not int or r["rep"] < 1:
-            continue
-        key = tuple(r[k] for k in ("benchmark_id", "agent", "revision", "task_id"))
-        pair = (r["rep"], r["arm"])
-        groups[key][pair] = None if pair in groups[key] else r
-    tasks = []
-    for key, group in sorted(groups.items()):
-        reps = {rep for rep, arm in group}
-        if any(group.get((rep, arm)) is None for rep in reps for arm in ("plain", "ctxp")):
-            continue
-        arms = {arm: [group[(rep, arm)] for rep in reps] for arm in ("plain", "ctxp")}
-        if any(type(r.get("total_tokens")) is not int or r["total_tokens"] <= 0
-               or type(r.get("accepted")) is not bool for records in arms.values() for r in records):
-            continue
-        totals = {a: sum(r["total_tokens"] for r in rs) for a, rs in arms.items()}
-        successes = {a: sum(r["accepted"] and r.get("exit_code") == 0 for r in rs) for a, rs in arms.items()}
-        comparable = successes["plain"] == successes["ctxp"] == len(reps)
-        tasks.append({"task_id": key[3], "benchmark_id": key[0], "agent": key[1], "revision": key[2],
-                      "plain_avg": round(totals["plain"]/len(reps)), "ctxp_avg": round(totals["ctxp"]/len(reps)),
-                      "plain_success": successes["plain"], "ctxp_success": successes["ctxp"],
-                      "pairs": len(reps), "runs": 2*len(reps),
-                      "saving_pct": round((1-totals["ctxp"]/totals["plain"])*100,1) if comparable else None})
-    if not tasks:
+    """Conservative gate: claim savings only for the latest complete planned
+    experiment, with all primary arms independently verified and measured.
+    Old schema rows, incomplete pairs and unsuccessful tasks cannot qualify.
+    All attempts remain visible through benchmark_quality and raw records."""
+    primary = [r for r in _latest_benchmark(rows) if r.get("arm") in ("plain", "ctxp")]
+    if not primary or any(r.get("schema_version") != 2 for r in primary):
         return None
-    cohorts = {(r["benchmark_id"],r["agent"],r["revision"]) for r in tasks}
-    p = sum(r["plain_avg"] for r in tasks)
-    c = sum(r["ctxp_avg"] for r in tasks)
-    saving = round((1-c/p)*100,1) if p and len(cohorts)==1 and all(r["saving_pct"] is not None for r in tasks) else None
-    return {"tasks":tasks,"plain_avg_total":p if len(cohorts)==1 else None,
-            "ctxp_avg_total":c if len(cohorts)==1 else None,"saving_pct":saving}
+    identity = ("benchmark_id", "source_commit", "agent", "model", "cli_version",
+                "expected_reps", "expected_tasks")
+    first = primary[0]
+    if any(not first.get(k) for k in identity):
+        return None
+    if any(any(r.get(k) != first[k] for k in identity) for r in primary):
+        return None
+    reps, expected_tasks = first["expected_reps"], first["expected_tasks"]
+    if type(reps) is not int or not 1 <= reps <= 20 or type(expected_tasks) is not int or expected_tasks <= 0:
+        return None
+    groups = {}
+    for r in primary:
+        if not _passed(r) or not _known_tokens(r) or not r.get("task_id") or not r.get("task"):
+            return None
+        groups.setdefault(r["task_id"], []).append(r)
+    if len(groups) != expected_tasks or len(primary) != expected_tasks * reps * 2:
+        return None
+    tasks = []
+    total_plain = total_ctxp = 0
+    for task_id, group in groups.items():
+        if len({r["verifier_sha256"] for r in group}) != 1 or len({r["task"] for r in group}) != 1:
+            return None
+        pairs = {(r.get("rep"), r["arm"]) for r in group}
+        if len(group) != 2 * reps or pairs != {(i, arm) for i in range(1, reps + 1) for arm in ("plain", "ctxp")}:
+            return None
+        plain = sum(r["total_tokens"] for r in group if r["arm"] == "plain")
+        ctxp = sum(r["total_tokens"] for r in group if r["arm"] == "ctxp")
+        if plain <= 0 or any(r["total_tokens"] <= 0 for r in group):
+            return None
+        total_plain += plain
+        total_ctxp += ctxp
+        tasks.append({"task_id": task_id, "plain_avg": round(plain / reps), "ctxp_avg": round(ctxp / reps),
+                      "runs": 2 * reps, "saving_pct": round((1 - ctxp / plain) * 100, 1)})
+    return {"benchmark_id": first["benchmark_id"], "source_commit": first["source_commit"],
+            "model": first["model"], "agent": first["agent"], "tasks": tasks,
+            "plain_avg_total": round(total_plain / reps), "ctxp_avg_total": round(total_ctxp / reps),
+            "saving_pct": round((1 - total_ctxp / total_plain) * 100, 1),
+            "quality": benchmark_quality(rows)}
 
 
 def run_tokens_command(root: Path) -> int:
@@ -253,16 +306,19 @@ def run_tokens_command(root: Path) -> int:
             print(f"  {label + ':':<34} {val}% smaller")
 
     measured = report["measured"]
+    if report["benchmark_quality"]:
+        print("\nLatest benchmark attempts (including failed or unverified runs):")
+        print(json.dumps(report["benchmark_quality"], indent=2))
     print("\nMeasured agent token use (ctxp benchmark; total tokens incl. subagents and cache):")
     if measured:
         for task in measured["tasks"]:
-            print(f"  {task['task_id']} ({task['agent']}): {task['plain_avg']} -> {task['ctxp_avg']} tokens; accepted {task['plain_success']}/{task['pairs']} vs {task['ctxp_success']}/{task['pairs']}")
-        if measured["saving_pct"] is None:
-            print("  No quality-gated aggregate savings claim.")
-        else:
-            print(f"  Overall quality-gated savings: {measured['saving_pct']:+.1f}%")
+            print(f"  {task['task_id']:<24} plain {task['plain_avg']:>9,}  ctxp {task['ctxp_avg']:>9,}  "
+                  f"{task['saving_pct']:+.1f}% saved  ({task['runs']} runs)")
+        verdict = "saved" if measured["saving_pct"] >= 0 else "MORE than plain"
+        print(f"  {'Overall':<24} plain {measured['plain_avg_total']:>9,}  ctxp {measured['ctxp_avg_total']:>9,}  "
+              f"{abs(measured['saving_pct']):.1f}% {verdict}")
     else:
-        print("  (no benchmark yet; run `ctxp benchmark` to measure real savings on your own tasks)")
+        print("  (no complete quality-verified benchmark; historical/unverified results are excluded)")
 
     log_info("\n'Typical single task' is the number that matters day-to-day — it's what AGENTS.md")
     log_info("actually tells an agent to read before coding. 'Full package' is the ceiling if")

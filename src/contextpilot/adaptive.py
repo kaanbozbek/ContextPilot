@@ -18,9 +18,9 @@ class ContextBudget:
 
 
 _LIMITS = {
-    "fast": (450, 3, 3, 1),
-    "standard": (900, 8, 5, 2),
-    "deep": (1600, 16, 8, 3),
+    "fast": (300, 3, 3, 1),
+    "standard": (500, 8, 5, 2),
+    "deep": (900, 16, 8, 3),
 }
 
 

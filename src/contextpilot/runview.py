@@ -13,6 +13,8 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
+from .usage_budget import claude_usage, provider_usage, token_total
+
 _ANSI = re.compile(r"\x1b\[[0-9;]*m")
 _LOG = re.compile(r"^\[(ERROR|WARN |INFO | OK  )\]\s?(.*)$")
 _REVIEW = re.compile(r"(?:^|\n)Specialist review \(([\w-]+)\):\n")
@@ -36,34 +38,8 @@ def log_level(line: str) -> str | None:
     return {"ERROR": "error", "WARN": "warn", "INFO": "info", "OK": "ok"}[match.group(1).strip()]
 
 
-def _int(value) -> int:
-    return value if isinstance(value, int) and not isinstance(value, bool) else 0
-
-
 def claude_total_tokens(event: dict) -> int | None:
-    """All tokens processed in a Claude run, sub-agents included.
-
-    `modelUsage` aggregates every model call of the session (sub-agents too);
-    the top-level `usage` only covers the main agent, which under-counts runs
-    that delegate. Falls back to `usage` when `modelUsage` is absent."""
-    from .usage_budget import token_total
-    models = event.get("modelUsage")
-    if isinstance(models, dict) and models:
-        totals = []
-        for m in models.values():
-            if not isinstance(m, dict):
-                return None
-            usage = {dst:m[src] for src,dst in (
-                ("inputTokens","input_tokens"),("outputTokens","output_tokens"),
-                ("cacheReadInputTokens","cache_read_input_tokens"),
-                ("cacheCreationInputTokens","cache_creation_input_tokens")) if src in m}
-            total = token_total("claude",usage)
-            if total is None:
-                return None
-            totals.append(total)
-        return sum(totals)
-    usage = event.get("usage")
-    return token_total("claude",usage) if isinstance(usage,dict) else None
+    return token_total("claude", claude_usage(event))
 
 
 def agent_message(raw: str) -> dict:
@@ -89,8 +65,7 @@ def agent_message(raw: str) -> dict:
             out["denials"] = [{"tool": d.get("tool_name", "?"), "input": d.get("tool_input") or {}}
                               for d in event.get("permission_denials") or [] if isinstance(d, dict)]
             return out
-    texts, total, turns = [], 0, 0
-    incomplete = False
+    texts, turns = [], 0
     for line in (raw or "").splitlines():
         try:
             event = json.loads(line)
@@ -100,22 +75,15 @@ def agent_message(raw: str) -> dict:
             continue
         if event.get("type") == "thread.started" and isinstance(event.get("thread_id"), str):
             out["session_id"] = event["thread_id"]
-        if event.get("type") in ("turn.failed", "error"):
+        if event.get("type") == "turn.failed":
             out["is_error"] = True
         if event.get("type") == "turn.completed":
-            from .usage_budget import token_total
-            usage = event.get("usage")
-            count = token_total("codex", usage) if isinstance(usage, dict) else None
-            if count is None:
-                incomplete = True
-            else:
-                total += count
             turns += 1
         item = event.get("item")
         if isinstance(item, dict) and item.get("type") in ("agent_message", "assistant_message") and item.get("text"):
             texts.append(str(item["text"]).strip())
     if turns:
-        out.update(total_tokens=None if incomplete else total, num_turns=turns)
+        out.update(total_tokens=token_total("codex", provider_usage("codex", raw)), num_turns=turns)
     if texts:
         out.update(parsed=True, text="\n\n".join(texts))
     return out

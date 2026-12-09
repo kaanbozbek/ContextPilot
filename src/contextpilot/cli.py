@@ -107,6 +107,7 @@ def build_parser() -> argparse.ArgumentParser:
                        help="Opt in to up to N automatic repair attempts (1–3); requires --execute, implies --check, trusted projects only.")
     p_run.add_argument("--token-budget", type=int, default=None, metavar="TOKENS",
                        help="Stop additional agent calls when reported usage reaches the per-run budget; not a live provider cap.")
+    p_run.add_argument("--model", default=None, help="Optional explicit provider model.")
     p_run.add_argument("--resume", metavar="SESSION_ID", default=None,
                        help="Send the description as a reply to an earlier agent session (implies --execute).")
     p_run.add_argument("path", nargs="?", default=".")
@@ -116,7 +117,9 @@ def build_parser() -> argparse.ArgumentParser:
                          help="A task to run in both arms; repeat for several tasks.")
     p_bench.add_argument("--agent", choices=["codex", "claude"], default="claude")
     p_bench.add_argument("--reps", type=int, default=2, help="Repetitions per task and arm (default 2).")
-    p_bench.add_argument("--acceptance", type=Path, help="Independent Python validator outside the repo; receives clone path and task.")
+    p_bench.add_argument("--model", required=True, help="Explicit identical model for all arms.")
+    p_bench.add_argument("--verify-script", action="append", default=[], help="Trusted external Python acceptance test (one for all tasks or one per task). Receives clone path.")
+    p_bench.add_argument("--policy-control", action="store_true", help="Add plain agent with the runner report policy, but without the context bundle.")
     p_bench.add_argument("--yes", action="store_true", help="Start the runs (they use your agent quota).")
     p_bench.add_argument("path", nargs="?", default=".")
 
@@ -340,10 +343,11 @@ def main(argv: list[str] | None = None) -> int:
         elif command == "run":
             from .orchestrator import run_agent
             return run_agent(detect_repo_root(path), args.description, args.agent, args.execute, args.check, args.review,
-                             resume=args.resume, repair=args.repair, token_budget=args.token_budget)
+                             resume=args.resume, repair=args.repair, token_budget=args.token_budget, model=args.model)
         elif command == "benchmark":
             from .benchmark import run_benchmark
-            return run_benchmark(detect_repo_root(path), args.task, args.agent, max(1, args.reps), args.yes, args.acceptance)
+            return run_benchmark(detect_repo_root(path), args.task, args.agent, args.reps, args.yes, model=args.model,
+                                 verify_scripts=args.verify_script, policy_control=args.policy_control)
         elif command == "expand":
             import json
             from .expansion import expand_context

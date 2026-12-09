@@ -38,9 +38,12 @@ class AdaptiveContextTests(unittest.TestCase):
         def search(root, query, limit=60):
             path = "exact.py" if query == "Nothing here" else "general.py"
             return SearchResult(query=query, matches=[SearchMatch(path, 1, query)])
-        with patch("contextpilot.ranking.smart_search", side_effect=search):
-            self.assertEqual(rank_files(Path("."), 'Change message "Nothing here"', limit=1),
-                             ["exact.py"])
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "exact.py").write_text("Nothing here")
+            (root / "general.py").write_text("other")
+            with patch("contextpilot.ranking.smart_search", side_effect=search):
+                self.assertEqual(rank_files(root, 'Change message "Nothing here"', limit=1), ["exact.py"])
 
     def test_filename_evidence_survives_text_match_cap(self):
         with tempfile.TemporaryDirectory() as directory:

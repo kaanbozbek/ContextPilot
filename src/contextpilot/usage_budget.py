@@ -6,6 +6,7 @@ the remaining allowance before its usage is reported.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import json
 
 
 def _count(value: object) -> bool:
@@ -35,6 +36,73 @@ def token_total(agent: str, usage: dict) -> int | None:
     return sum(usage.get(k, 0) for k in keys)
 
 
+def claude_usage(event: dict) -> dict:
+    """One canonical counter set; prefer all-model usage, never silently zero
+    an invalid or partial counter. Optional cache counters may be omitted."""
+    models = event.get("modelUsage")
+    if models is not None:
+        if not isinstance(models, dict) or not models:
+            return {}
+        mapping = {"inputTokens": "input_tokens", "outputTokens": "output_tokens",
+                   "cacheReadInputTokens": "cache_read_input_tokens",
+                   "cacheCreationInputTokens": "cache_creation_input_tokens"}
+        totals = {key: 0 for key in mapping.values()}
+        for model in models.values():
+            if not isinstance(model, dict):
+                return {}
+            row = {dst: model[src] for src, dst in mapping.items() if src in model}
+            if token_total("claude", row) is None:
+                return {}
+            for key, value in row.items():
+                totals[key] += value
+        return totals
+    usage = event.get("usage")
+    return dict(usage) if isinstance(usage, dict) and token_total("claude", usage) is not None else {}
+
+
+def provider_usage(agent: str, raw: str) -> dict:
+    """Aggregate only complete invocation counters. One malformed Codex
+    turn invalidates the invocation instead of disappearing into the sum."""
+    if agent == "claude":
+        try:
+            event = json.loads(raw)
+            if isinstance(event, dict):
+                return claude_usage(event)
+        except ValueError:
+            pass
+        for line in reversed(raw.splitlines()):
+            try:
+                event = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(event, dict) and event.get("type") == "result":
+                return claude_usage(event)
+        return {}
+    if agent != "codex":
+        return {}
+    totals = {}
+    seen = False
+    for line in raw.splitlines():
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(event, dict):
+            continue
+        if event.get("type") == "turn.failed":
+            return {}
+        if event.get("type") != "turn.completed":
+            continue
+        seen = True
+        usage = event.get("usage")
+        if not isinstance(usage, dict) or token_total("codex", usage) is None:
+            return {}
+        for key in ("input_tokens", "output_tokens", "cached_input_tokens"):
+            if key in usage:
+                totals[key] = totals.get(key, 0) + usage[key]
+    return totals if seen else {}
+
+
 @dataclass
 class TokenBudget:
     agent: str
@@ -43,10 +111,9 @@ class TokenBudget:
     blocked: list[dict] = field(default_factory=list)
 
     def record(self, stage: str, usage: dict, reported_total: int | None = None) -> None:
-        # Claude's modelUsage can include subagents absent from top-level usage.
         total = token_total(self.agent, usage)
-        if self.agent == "claude" and _count(reported_total):
-            total = max(total or 0, reported_total) if total is not None else None
+        if reported_total is not None and total != reported_total:
+            total = None
         self.calls.append({"stage": stage, "tokens": total})
 
     @property
