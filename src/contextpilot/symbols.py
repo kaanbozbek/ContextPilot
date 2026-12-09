@@ -62,7 +62,7 @@ def _extract_python(text: str) -> FileSymbols:
     for m in _PY_IMPORT.finditer(text):
         fs.imports.append(m.group(1) or m.group(2))
     fs.classes = _PY_CLASS.findall(text)
-    fs.functions = [f for f in _PY_DEF.findall(text) if not f.startswith("_")]
+    fs.functions = _PY_DEF.findall(text)
     for method, path in _PY_ROUTE.findall(text):
         fs.routes.append(f"{method.upper()} {path}")
     return fs

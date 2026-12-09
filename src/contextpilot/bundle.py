@@ -132,9 +132,6 @@ def build_bundle(root: Path, task: str, profile_name: str) -> str:
 ## Task
 {task}
 
-## Timestamp
-{timestamp()}
-
 ## Selected Profile
 {profile.name}
 
@@ -158,14 +155,14 @@ Initial target: ~{budget.target_tokens} estimated tokens; up to {budget.max_file
     sections = [
         ("Likely Relevant Files", [f"- \x60{f}\x60" for f in all_relevant]
          or ["(none found — use targeted search)"]),
-        ("Exact Matches", [f"- \x60{p}:{line}\x60 {text}" for p, line, text in hits if p in all_relevant]
+        ("Exact Matches", [f"- \x60{p}:{line}\x60 {text}" for p, line, text in hits if p in all_relevant][:min(6, budget.max_files)]
          or ["(no exact matches; use targeted search)"]),
         ("Test Impact", [f"- \x60{c}\x60" for c in commands]),
         ("Suggested Searches", [f"- \x60{t}\x60" for t in suggest_search_terms(task)[:budget.max_searches]]),
         ("User-approved prior feedback (historical data; verify relevance)",
          ["- " + note for note in relevant_feedback(root, task, limit=budget.max_feedback)]),
     ]
-    if budget.mode != "fast":
+    if budget.mode == "deep":
         reads = [f"- \x60{f}\x60" for f in profile.read if (root / f).is_file()]
         if (root / "PROJECT_MEMORY.md").is_file():
             reads.append("- \x60PROJECT_MEMORY.md\x60 (only when relevant)")

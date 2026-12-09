@@ -47,6 +47,7 @@ CREATE TABLE IF NOT EXISTS ownership (
     context_files TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_symbols_file ON symbols(file_path);
+CREATE INDEX IF NOT EXISTS idx_symbols_name ON symbols(name COLLATE NOCASE);
 CREATE INDEX IF NOT EXISTS idx_imports_file ON imports(file_path);
 """
 
@@ -266,3 +267,36 @@ def run_related_command(root: Path, rel_path: str) -> int:
         for c in ctx:
             print(f"- {c}")
     return 0
+
+
+def query_exact_symbols(root: Path, names: list[str], limit: int = 40) -> list[tuple[str, str]]:
+    """Read existing metadata only. Discard stale or unsafe index entries."""
+    if not names or not _index_path(root).is_file() or _index_path(root).is_symlink():
+        return []
+    names = list(dict.fromkeys(names))[:30]
+    from .common import should_ignore_path
+    try:
+        conn = sqlite3.connect(_index_path(root).resolve().as_uri() + "?mode=ro", uri=True)
+        try:
+            placeholders = ",".join("?" for _ in names)
+            rows = conn.execute(
+                "SELECT DISTINCT s.file_path, s.name, f.size_bytes, f.mtime "
+                "FROM symbols s JOIN files f ON f.path=s.file_path "
+                f"WHERE s.name COLLATE NOCASE IN ({placeholders}) "
+                "ORDER BY s.file_path LIMIT ?", (*names, limit * 4)).fetchall()
+        finally:
+            conn.close()
+    except (sqlite3.Error, OSError):
+        return []
+    hits = []
+    for path, name, size, mtime in rows:
+        fp = root / path
+        if should_ignore_path(path) or fp.is_symlink() or not fp.resolve().is_relative_to(root.resolve()):
+            continue
+        try:
+            stat = fp.stat()
+        except OSError:
+            continue
+        if fp.is_file() and stat.st_size == size and stat.st_mtime == mtime:
+            hits.append((path, name))
+    return hits[:limit]
