@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import statistics
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -129,14 +130,21 @@ def main():
                               cwd=root, env={**os.environ, "PYTHONPATH": str(CURRENT / "src")},
                               capture_output=True, text=True, check=True, timeout=180)
         index_ms = (time.perf_counter() - start) * 1000
+        with sqlite3.connect(root / ".ai-context" / "index.sqlite") as conn:
+            indexed_count = conn.execute("SELECT COUNT(*) FROM files").fetchone()[0]
+            target_indexed = bool(conn.execute("SELECT 1 FROM symbols WHERE file_path=? AND name=?",
+                                 ("src/zz_target.py", "validate_response_payload")).fetchone())
+        if not target_indexed:
+            raise RuntimeError("Warm benchmark target was not indexed.")
         rows.append(evaluate(root, implementations, ("large-indexed", "warm-symbol", task, expected), args.reps))
     result = {"baseline_commit": "cc96c40799b4dea57e3e15a2588895fb783d6e2a",
               "repetitions": args.reps, "index_build_ms": round(index_ms, 3),
-              "large_fixture_files": 4251, "summary": summarize(rows), "rows": rows,
+              "large_fixture_files": 4251, "index_files": indexed_count, "index_target_present": target_indexed, "summary": summarize(rows), "rows": rows,
               "note": "Initial retrieval only; additional scenarios chosen during fix, not independently blinded."}
     args.output.write_text(json.dumps(result, indent=2), encoding="utf-8")
     print("RETRIEVAL_AUDIT " + json.dumps(result["summary"]))
     print("INDEX_BUILD_MS " + str(result["index_build_ms"]))
+    print("INDEX_COVERAGE " + json.dumps({"files":indexed_count,"target_present":target_indexed}))
     for row in rows:
         print("RETRIEVAL_CASE " + json.dumps({k: v if k not in ("baseline", "candidate")
               else {a: b for a, b in v.items() if a != "samples"} for k, v in row.items()}))

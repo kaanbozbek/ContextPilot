@@ -82,12 +82,16 @@ def _fresh_clone(root: Path, tree: Path, commit: str) -> str:
     return _git(tree, "rev-parse", "HEAD").strip()
 
 
-def _verify(tree: Path, script: Path | None) -> dict:
+def _verify(tree: Path, script: Path | None, expected_sha256: str | None = None) -> dict:
     if script is None:
         return {"quality_status": "unverified", "verifier_exit_code": None}
     try:
+        if expected_sha256 is not None and hashlib.sha256(script.read_bytes()).hexdigest() != expected_sha256:
+            return {"quality_status": "error", "verifier_exit_code": None}
         result = subprocess.run([sys.executable, "-I", str(script), str(tree)], cwd=tree,
                                 capture_output=True, timeout=600)
+        if expected_sha256 is not None and hashlib.sha256(script.read_bytes()).hexdigest() != expected_sha256:
+            return {"quality_status": "error", "verifier_exit_code": None}
         return {"quality_status": "passed" if result.returncode == 0 else "failed",
                 "verifier_exit_code": result.returncode}
     except (OSError, subprocess.TimeoutExpired):
@@ -116,7 +120,8 @@ def _save_artifacts(prefix: Path, report: str, diff: str) -> dict:
 
 
 def _run_arm(arm: str, tree: Path, task: str, agent: str, executable: str,
-             baseline: str, model: str, verifier: Path | None, prefix: Path) -> dict:
+             baseline: str, model: str, verifier: Path | None, prefix: Path,
+             verifier_sha256: str | None = None) -> dict:
     report = ""
     started = time.monotonic()
     tokens = turns = None
@@ -151,7 +156,7 @@ def _run_arm(arm: str, tree: Path, task: str, agent: str, executable: str,
     changed = _changed(tree, baseline)
     committed = _git(tree, "rev-parse", "HEAD").strip() != baseline
     artifacts = _save_artifacts(prefix, report, _diff(tree, baseline))
-    quality = _verify(tree, verifier)
+    quality = _verify(tree, verifier, verifier_sha256)
     if exit_code or denied or committed:
         quality["quality_status"] = "failed"
     return {"arm": arm, "total_tokens": tokens, "num_turns": turns, "exit_code": exit_code,
@@ -242,7 +247,7 @@ def run_benchmark(root: Path, tasks: list[str], agent: str, reps: int, yes: bool
                     try:
                         baseline = _fresh_clone(root, tree, commit)
                         row = _run_arm(arm, tree, task, agent, executable, baseline, model, verifier,
-                                       runs_dir / f"{task_id}_{arm}_r{rep}")
+                                       runs_dir / f"{task_id}_{arm}_r{rep}", verifier_sha256=digest)
                         if verifier and hashlib.sha256(verifier.read_bytes()).hexdigest() != digest:
                             row["quality_status"] = "error"
                     except (OSError, subprocess.SubprocessError, ValueError):

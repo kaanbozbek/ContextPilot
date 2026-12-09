@@ -100,6 +100,19 @@ class EfficiencyTests(unittest.TestCase):
             self.assertEqual(_verify(a, oracle)["quality_status"], "passed")
             self.assertEqual(_verify(b, oracle)["quality_status"], "failed")
 
+    def test_modified_verifier_is_not_executed(self):
+        import hashlib
+        from contextpilot.benchmark import _verify
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            script = root / "oracle.py"
+            script.write_text("raise SystemExit(0)\n", encoding="utf-8")
+            digest = hashlib.sha256(script.read_bytes()).hexdigest()
+            self.assertEqual(_verify(root, script, digest)["quality_status"], "passed")
+            script.write_text("from pathlib import Path\nPath('executed').touch()\n", encoding="utf-8")
+            self.assertEqual(_verify(root, script, digest)["quality_status"], "error")
+            self.assertFalse((root / "executed").exists())
+
     def test_benchmark_artifacts(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)

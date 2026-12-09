@@ -148,9 +148,15 @@ def main():
     with tempfile.TemporaryDirectory(prefix="ctxp-maintenance-") as d:
         base=Path(d)
         target=base/"target"
-        git(CURRENT,"clone","--no-local","--no-checkout","--",str(CURRENT),str(target))
-        git(target,"checkout","--detach",PIN)
-        git(target,"remote","remove","origin")
+        # Fetch only the historical commit, not the newer branches containing
+        # its fixes. A shallow source prevents accidental answer leakage via
+        # ordinary Git history browsing; this is still not an OS sandbox.
+        target.mkdir()
+        git(target,"init","-q")
+        git(target,"fetch","--depth=1","--no-tags",CURRENT.as_uri(),PIN)
+        git(target,"checkout","--detach","FETCH_HEAD")
+        if git(target,"rev-parse","HEAD").strip()!=PIN or git(target,"rev-list","--count","HEAD").strip()!="1":
+            raise RuntimeError("Historical target is not the expected shallow commit")
         scripts=[]
         for case in CASES:
             script=base/(case[0]+".py")
