@@ -60,3 +60,13 @@ jobs:
         with:
           name: plain-retrieval
           path: plain-retrieval.json
+
+      - name: Selective router versus classic initial context
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
+        shell: bash
+        run: python benchmarks/router_audit.py --target "$RUNNER_TEMP/contextpilot-audit-baseline" --reps 3 --output router-audit.json
+      - uses: actions/upload-artifact@v4
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
+        with:
+          name: router-audit
+          path: router-audit.json
