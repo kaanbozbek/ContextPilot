@@ -316,6 +316,14 @@ def main(argv: list[str] | None = None) -> int:
 
     path_attr = "project_path" if command == "search" else "path"
     path = Path(getattr(args, path_attr, ".")).resolve()
+    # A mistyped positional (e.g. `ctxp symbols some_name`) must not silently
+    # create `<some_name>/.ai-context` next to the real project.
+    if not path.exists():
+        log_error(f"Project directory not found: {path}")
+        return 2
+    if not path.is_dir():
+        log_error(f"Not a directory: {path}. Pass a project directory (default: current directory).")
+        return 2
 
     try:
         if command in ("bootstrap", "init"):
