@@ -82,12 +82,16 @@ def _fresh_clone(root: Path, tree: Path, commit: str) -> str:
     return _git(tree, "rev-parse", "HEAD").strip()
 
 
-def _verify(tree: Path, script: Path | None) -> dict:
+def _verify(tree: Path, script: Path | None, expected_sha256: str | None = None) -> dict:
     if script is None:
         return {"quality_status": "unverified", "verifier_exit_code": None}
     try:
-        result = subprocess.run([sys.executable, str(script), str(tree)], cwd=tree,
+        if expected_sha256 is not None and hashlib.sha256(script.read_bytes()).hexdigest() != expected_sha256:
+            return {"quality_status": "error", "verifier_exit_code": None}
+        result = subprocess.run([sys.executable, "-I", str(script), str(tree)], cwd=tree,
                                 capture_output=True, timeout=600)
+        if expected_sha256 is not None and hashlib.sha256(script.read_bytes()).hexdigest() != expected_sha256:
+            return {"quality_status": "error", "verifier_exit_code": None}
         return {"quality_status": "passed" if result.returncode == 0 else "failed",
                 "verifier_exit_code": result.returncode}
     except (OSError, subprocess.TimeoutExpired):
@@ -116,7 +120,8 @@ def _save_artifacts(prefix: Path, report: str, diff: str) -> dict:
 
 
 def _run_arm(arm: str, tree: Path, task: str, agent: str, executable: str,
-             baseline: str, model: str, verifier: Path | None, prefix: Path) -> dict:
+             baseline: str, model: str, verifier: Path | None, prefix: Path,
+             verifier_sha256: str | None = None) -> dict:
     report = ""
     started = time.monotonic()
     tokens = turns = None
@@ -137,7 +142,7 @@ def _run_arm(arm: str, tree: Path, task: str, agent: str, executable: str,
             denied = bool(message["denials"] or message["is_error"])
         else:
             proc = subprocess.run([sys.executable, "-m", "contextpilot.cli", "run", task, "--agent", agent,
-                                   "--model", model, "--execute"], cwd=tree, capture_output=True, text=True,
+                                   "--model", model, "--context", "classic" if arm == "fixed" else "auto", "--execute"], cwd=tree, capture_output=True, text=True,
                                   encoding="utf-8", errors="replace", timeout=1800,
                                   env={**os.environ, "NO_COLOR": "1"})
             parsed = parse_run_output(proc.stdout + "\n" + proc.stderr)
@@ -151,7 +156,7 @@ def _run_arm(arm: str, tree: Path, task: str, agent: str, executable: str,
     changed = _changed(tree, baseline)
     committed = _git(tree, "rev-parse", "HEAD").strip() != baseline
     artifacts = _save_artifacts(prefix, report, _diff(tree, baseline))
-    quality = _verify(tree, verifier)
+    quality = _verify(tree, verifier, verifier_sha256)
     if exit_code or denied or committed:
         quality["quality_status"] = "failed"
     return {"arm": arm, "total_tokens": tokens, "num_turns": turns, "exit_code": exit_code,
@@ -180,7 +185,7 @@ def _write_index(runs_dir: Path, rows: list[dict]) -> None:
 
 def run_benchmark(root: Path, tasks: list[str], agent: str, reps: int, yes: bool,
                   model: str | None = None, verify_scripts: list[str] | None = None,
-                  policy_control: bool = False) -> int:
+                  policy_control: bool = False, fixed_control: bool = False) -> int:
     from .tokens import summarize_benchmark, benchmark_quality
     root = root.resolve()
     tasks = [t.strip() for t in tasks if t.strip()]
@@ -198,7 +203,7 @@ def run_benchmark(root: Path, tasks: list[str], agent: str, reps: int, yes: bool
         log_error("Verifier must be an existing trusted Python script outside the project.")
         return 2
     commit = _git(root, "rev-parse", "--verify", "HEAD").strip()
-    arms = ["plain", "ctxp"] + (["policy"] if policy_control else [])
+    arms = ["plain", "ctxp"] + (["policy"] if policy_control else []) + (["fixed"] if fixed_control else [])
     total_runs = len(tasks) * reps * len(arms)
     if not yes:
         print(f"This runs {total_runs} real {agent} sessions at {commit[:8]} with model {model}. "
@@ -242,7 +247,7 @@ def run_benchmark(root: Path, tasks: list[str], agent: str, reps: int, yes: bool
                     try:
                         baseline = _fresh_clone(root, tree, commit)
                         row = _run_arm(arm, tree, task, agent, executable, baseline, model, verifier,
-                                       runs_dir / f"{task_id}_{arm}_r{rep}")
+                                       runs_dir / f"{task_id}_{arm}_r{rep}", verifier_sha256=digest)
                         if verifier and hashlib.sha256(verifier.read_bytes()).hexdigest() != digest:
                             row["quality_status"] = "error"
                     except (OSError, subprocess.SubprocessError, ValueError):
@@ -263,6 +268,10 @@ def run_benchmark(root: Path, tasks: list[str], agent: str, reps: int, yes: bool
     print("\nAll attempts (including failures and missing usage):")
     print(json.dumps(benchmark_quality(rows), indent=2))
     summary = summarize_benchmark(rows)
+    if fixed_control:
+        fixed_rows = [{**r, "arm": "ctxp" if r["arm"] == "fixed" else "plain"}
+                      for r in rows if r["arm"] in ("plain", "fixed")]
+        print("Classic bundle control (same quality gate): " + json.dumps(summarize_benchmark(fixed_rows)))
     if summary is None:
         print("No savings claim: one or more planned pairs lack complete, independently verified success.")
         return 1

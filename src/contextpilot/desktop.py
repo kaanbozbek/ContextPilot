@@ -451,6 +451,7 @@ def main() -> int:
     review = tk.BooleanVar(value=bool(prefs.get("review", False)))
     repair = tk.BooleanVar(value=False)  # opt in again for every new desktop session
     token_budget = tk.StringVar(value="")
+    context_mode = tk.StringVar(value="auto")
     events: queue.Queue = queue.Queue()
     state = {"busy": False, "proc": None, "started": 0.0, "changes": [], "page": "task", "stopped": False,
              "current": None, "review": ""}
@@ -584,6 +585,9 @@ def main() -> int:
     budget_row.grid(row=6, column=0, sticky="ew", pady=(px(10), 0))
     ttk.Label(budget_row, text="Per-run token budget (optional, between calls)").pack(side="left")
     ttk.Entry(budget_row, textvariable=token_budget, width=12).pack(side="left", padx=(px(8), 0))
+    ttk.Label(budget_row, text="Context").pack(side="left", padx=(px(12), 0))
+    ttk.Combobox(budget_row, textvariable=context_mode, values=("auto", "bypass", "light", "deep", "classic"),
+                 state="readonly", width=10).pack(side="left", padx=(px(4), 0))
     ttk.Label(task_page, text=("Prepare context only builds the bundle — nothing changes. Run agent lets the "
                                "agent edit project files; ContextPilot never commits or pushes. Review every "
                                "change under Result → Changes.   Ctrl+Enter runs the agent."),
@@ -1174,7 +1178,7 @@ def main() -> int:
             messagebox.showinfo("Initialize first", "Click “Initialize project” in the sidebar first.", parent=app)
             return
         remember_options()
-        args = ["run", description, "--agent", agent.get()]
+        args = ["run", description, "--agent", agent.get(), "--context", context_mode.get()]
         title = (description[:70] + "…") if len(description) > 70 else description
         if execute:
             raw_budget = token_budget.get().strip()

@@ -307,3 +307,20 @@ The token budget remains a **between-call guard**, not a live provider cap.
 
 
 For the post-audit retrieval comparison, use `python benchmarks/retrieval_audit.py --baseline-tree /path/to/cc96c40 --reps 3 --output retrieval-audit.json`. CI compares both versions on the same immutable source tree, plus a 4,251-file Git fixture with cold and indexed retrieval. Results report expected path coverage, hint count, estimated bundle size and median preparation time; none is a measurement of agent task success or provider tokens. The additional cases are not a blinded external benchmark.
+
+
+### Real maintenance A/B suite
+
+`python benchmarks/maintenance_ab.py --verify-only` validates four independent task oracles against a pinned historical buggy snapshot and minimal reference fixes. It never invokes an agent. For real measurements, install the candidate checkout and authenticate the selected CLI, then run `python benchmarks/maintenance_ab.py --agent claude --model YOUR_EXACT_MODEL --reps 3 --policy-control --execute`. This launches 36 sessions (24 without the policy control). Each arm edits the same historical commit, while the assisted arm uses the current implementation. The suite saves raw results, diffs, verifier outcomes, model and implementation revision. No live savings claim is produced by CI. The external verifier is trusted code and the clones are not security sandboxes; run only in a disposable environment with trusted repositories and agents.
+
+The historical maintenance target is fetched at depth one, and verifier hashes are checked before and after execution. This reduces accidental leakage and detects changes; it does not protect against malicious agents sharing the same OS account. The large retrieval audit reports actual index coverage and checks that the warm target is present. The default index inventory remains bounded (4,000 files); source lookup is still needed for files outside it.
+
+
+### Plain Git retrieval control
+
+`python benchmarks/plain_retrieval.py --target /path/to/pinned-checkout --reps 3 --output plain-retrieval.json` compares targeted Git definition/reference search with ContextPilot on the same 16 maintenance prompts, capping both at eight file hints. Reports recall at three/eight, latency and hypothetical full-file read estimates; not actual agent token consumption. Natural-language query terms are explicit in the script. No API calls.
+
+
+### Selective initial context routing
+
+`ctxp run "Fix parse_usage" --context auto --execute` uses a conservative deterministic router (no model call). `auto` bypasses bundle generation for a verified single explicit path or unique tracked declaration in an apparently local task; risk/cross-cutting requests use deep context, other requests use light context. The router is a heuristic, not a semantic proof. Bypass retains runner policy, optional checks, repair, budget guard and usage telemetry; it is not the same as a bare provider invocation. The agent can still read files normally. `--context bypass|light|deep|classic` overrides the choice; classic retains the previous bundle generation behavior. Desktop mode selection and run telemetry expose the decision. Explicit `ctxp bundle` remains a full preparation command. The maintenance suite accepts both `--policy-control` and `--fixed-control` to compare four arms; the classic arm has its own quality-gated comparison. No model-token savings are inferred from bypass counts.

@@ -100,7 +100,8 @@ def run_checks(root: Path, paths: list[str], commands: list[str] | None = None,
 
 def run_agent(root: Path, task: str, agent: str, execute: bool, check: bool, review: bool = False,
               resume: str | None = None, repair: int = 0, token_budget: int | None = None,
-              *, _workflow: bool = False, _record_callback=None, model: str | None = None) -> int:
+              *, _workflow: bool = False, _record_callback=None, model: str | None = None,
+              context_mode: str = "auto") -> int:
     root = root.resolve()
     if token_budget is not None and (not isinstance(token_budget, int)
                                      or isinstance(token_budget, bool) or token_budget <= 0):
@@ -119,12 +120,28 @@ def run_agent(root: Path, task: str, agent: str, execute: bool, check: bool, rev
         return 2
     if resume:
         execute = True  # a reply always goes to the running agent session
-    bundle = "" if resume else build_bundle(root, task, "auto")
+    from .router import MODES, Route, route_context
+    from .tokens import estimate_tokens
+    if context_mode not in MODES:
+        log_error("Invalid context mode.")
+        return 2
+    routing_started = time.monotonic()
+    route = Route("resume", "continue existing session") if resume else route_context(root, task, context_mode)
+    routing_ms = round((time.monotonic() - routing_started) * 1000, 3)
+    bundle_started = time.monotonic()
+    bundle = "" if route.mode in ("resume", "bypass") else build_bundle(
+        root, task, "auto", context_mode=route.mode)
+    context_info = {"requested": context_mode, "selected": route.mode, "reason": route.reason,
+                    "verified_targets": list(route.verified_targets), "routing_ms": routing_ms,
+                    "bundle_ms": round((time.monotonic() - bundle_started) * 1000, 3),
+                    "bundle_estimated_tokens": estimate_tokens(bundle) if bundle else 0}
+    log_info(f"Context route: {route.mode} ({route.reason})")
     if not execute:
         if token_budget is not None:
             log_error("Token budget requires --execute or --resume.")
             return 2
-        print(bundle)
+        print(bundle or task)
+        print(json.dumps({"context_route": context_info}, ensure_ascii=False))
         log_info("Preparation only. Add --execute to invoke the selected agent.")
         return 0
     if not is_git_repo(root) or run(["git", "rev-parse", "--verify", "HEAD"], cwd=root).returncode:
@@ -141,6 +158,8 @@ def run_agent(root: Path, task: str, agent: str, execute: bool, check: bool, rev
     if resume:
         prompt = ("The user replied to your last message. Continue the same task in this project. "
                   "Do not commit or push. " + REPORT_RULE + "\n\nUser reply:\n" + task)
+    elif route.mode == "bypass":
+        prompt = task + "\n\nDo not commit or push. " + REPORT_RULE
     else:
         prompt = ("The ContextPilot bundle below already did the search. Start from its exact matches and "
                   "likely files; widen the search only if they are not enough. Verify code before editing, "
@@ -245,7 +264,7 @@ def run_agent(root: Path, task: str, agent: str, execute: bool, check: bool, rev
                   or (token_budget is not None and (budget.blocked or budget.state() in ("exceeded", "usage_unavailable")))
                   or (check and (not checks or any(c["status"] != "passed" for c in checks))))
     telemetry = {"run_id": str(uuid.uuid4()), "review": review_data,
-                 "runner_exit_code": int(failed),
+                 "runner_exit_code": int(failed), "context_route": context_info,
                  "token_budget": budget.report(),
                  "repair": repair_data, "usage_complete": budget.complete,
                  "attempt_usage": usage_records,

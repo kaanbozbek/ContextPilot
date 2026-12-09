@@ -107,14 +107,14 @@ def _symbol_summary(root: Path, relevant_files: list[str], max_files: int = 6) -
     return "\n\n".join(matched)
 
 
-def build_bundle(root: Path, task: str, profile_name: str) -> str:
+def build_bundle(root: Path, task: str, profile_name: str, *, context_mode: str | None = None) -> str:
     from .adaptive import context_budget, fit_sections
     from .intent import classify_intent
     from .ranking import rank_files
     from .learning import relevant_feedback
 
     intent = classify_intent(task)
-    budget = context_budget(task)
+    budget = context_budget(task, context_mode)
     profile = get_profile(root, intent["profile"] if profile_name == "auto" else profile_name)
     from .common import should_ignore_path
     from .ranking import _valid
