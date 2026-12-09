@@ -140,11 +140,35 @@ def _files_with(root: Path, term: str) -> set[str]:
             if _valid(root, m.path.replace("\\", "/"))}
 
 
-def _declares(text: str, name: str) -> bool:
+def _declaration_patterns(name: str) -> tuple[str, str]:
     pattern = (r"(?m)^\s*(?:(?:export|default|public|private|protected|static|async|abstract|final)\s+)*"
                r"(?:def|function|class|interface|type|const|let|var|func)\s+" + re.escape(name) + r"\b")
     go_method = r"(?m)^\s*func\s+\([^)]*\)\s+" + re.escape(name) + r"\s*\("
-    return bool(re.search(pattern, text) or re.search(go_method, text))
+    return pattern, go_method
+
+
+def _declares(text: str, name: str) -> bool:
+    return any(re.search(p, text) for p in _declaration_patterns(name))
+
+
+def declaration_anchor(root: Path, path: str, names: list[str]) -> tuple[int, str] | None:
+    """(line number, declaration text) of the first task symbol declared in
+    `path`, so agents can read around it instead of loading the whole file."""
+    if not names or not _valid(root, path):
+        return None
+    text = safe_read_text(root / path) or ""
+    best = None
+    for name in names:
+        for pattern in _declaration_patterns(name):
+            match = re.search(pattern, text)
+            # match.end() sits right after the name, on the declaration line;
+            # match.start() may be an earlier blank line consumed by ^\s*.
+            if match and (best is None or match.end() < best):
+                best = match.end()
+    if best is None:
+        return None
+    line = text.count("\n", 0, best) + 1
+    return line, text.splitlines()[line - 1].strip()
 
 
 def _symbol_evidence(root: Path, names: list[str], candidates: list[str]) -> tuple[list[str], list[str]]:
@@ -219,9 +243,10 @@ def rank_files(root: Path, task: str, limit: int = 12) -> list[str]:
     literal_hits: dict[str, int] = defaultdict(int)
     for group in literals[:4]:
         phrase = next(p for p in group if p)
-        for path in {m.path.replace("\\", "/") for m in smart_search(root, phrase, limit=60).matches}:
-            if _valid(root, path):
-                literal_hits[path] += 1
+        # Complete, ordered file list: a line-capped parallel search returns a
+        # different subset from run to run for common words.
+        for path in _files_with(root, phrase):
+            literal_hits[path] += 1
     # Files containing more of the quoted literals first, not alphabetical order.
     exact = sorted(literal_hits, key=lambda p: (_source_order(p)[:2], -literal_hits[p], _source_order(p)))
     # Named symbols without a declaration (constants such as NO_PROXY, or

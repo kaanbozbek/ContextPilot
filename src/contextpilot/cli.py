@@ -85,7 +85,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_svc.add_argument("--with-repomix", action="store_true", help="Also re-run Repomix on change.")
     p_svc.add_argument("--uninstall", action="store_true", help="Stop and remove the service for this project.")
 
-    sub.add_parser("mcp", help="Run an MCP server (stdio) exposing ctxp as tools. Requires: pip install 'contextpilot[mcp]'")
+    p_mcp = sub.add_parser("mcp", help="Run an MCP server (stdio) exposing ctxp as tools. Requires: pip install 'contextpilot[mcp]'")
+    p_mcp.add_argument("--tools", choices=["core", "all"], default=None,
+                       help="core (default): the 6 tools agents use mid-task, fewer schema tokens per turn; "
+                            "all: every tool. Also settable via CONTEXTPILOT_MCP_TOOLS.")
 
     p_task = sub.add_parser("task", help="Generate .ai-context/current-task.md scoped to a task description.")
     p_task.add_argument("description", help="Short task description, e.g. \"add health score history chart\".")
@@ -310,7 +313,7 @@ def main(argv: list[str] | None = None) -> int:
             log_error(str(exc))
             return 1
         try:
-            return run_mcp_server()
+            return run_mcp_server(args.tools)
         except KeyboardInterrupt:
             return 130
 
