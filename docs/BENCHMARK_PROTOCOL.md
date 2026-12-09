@@ -24,4 +24,11 @@ Compare paired successful trials with complete measurements; also report all-tri
 
 ## Historical diagnostic probes
 
-`benchmarks/audit_probes_legacy.py` preserves the original PR #5 defect-reproduction audit. It deliberately asserts historical bugs (including the removed `_reset` helper), so it is not a regression test for current code. To reproduce, use the original audit commit `1780b5f9994be44e35a54331f6c2f1c4d8a9cb55` and its original test suite in a separate checkout. Current CI uses `tests/test_accounting_regression.py`, `tests/test_retrieval_regression.py`, the other product tests and the dedicated maintenance/retrieval/router benchmarks.
+`benchmarks/audit_probes_legacy.py` preserves the original PR #5 defect-reproduction audit. It deliberately asserts historical bugs (including the removed `_reset` helper), so it is not a regression test for current code and is not collected by `unittest discover -s tests`. The observation probe imports ContextPilot from a temporary detached worktree of the pinned release `cc96c40799b4dea57e3e15a2588895fb783d6e2a`, so it runs from a current checkout without switching commits:
+
+```bash
+git fetch --unshallow   # only if the clone is shallow; the pinned commit must be in local history
+python benchmarks/audit_probes_legacy.py
+```
+
+It skips when Git or the pinned commit is unavailable. The original audit commit `1780b5f9994be44e35a54331f6c2f1c4d8a9cb55` remains the historical reference for the PR #5 suite. Current CI uses `tests/test_accounting_regression.py`, `tests/test_retrieval_regression.py`, the other product tests and the dedicated maintenance/retrieval/router benchmarks.
