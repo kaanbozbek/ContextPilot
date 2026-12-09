@@ -175,29 +175,44 @@ def measured_savings(root: Path) -> dict | None:
 
 
 def summarize_benchmark(rows: list) -> dict | None:
-    """Average total tokens per task and arm. Failed runs and tasks without
-    successful runs in both arms are left out, so the comparison stays like for like."""
-    arms: dict[str, dict[str, list[int]]] = {}
-    for row in rows:
-        tokens = row.get("total_tokens") if isinstance(row, dict) else None
-        if (not isinstance(tokens, int) or isinstance(tokens, bool) or row.get("arm") not in ("plain", "ctxp")
-                or row.get("exit_code")):
+    """Compare matched, independently accepted repetitions; never pool agents or campaigns."""
+    from collections import defaultdict
+    groups = defaultdict(dict)
+    for r in rows:
+        if not isinstance(r, dict) or r.get("arm") not in ("plain", "ctxp"):
             continue
-        arms.setdefault(str(row.get("task_id")), {}).setdefault(row["arm"], []).append(tokens)
+        if not all(isinstance(r.get(k), str) and r[k] for k in ("benchmark_id", "agent", "task_id", "revision")):
+            continue
+        if type(r.get("rep")) is not int or r["rep"] < 1:
+            continue
+        key = tuple(r[k] for k in ("benchmark_id", "agent", "revision", "task_id"))
+        pair = (r["rep"], r["arm"])
+        groups[key][pair] = None if pair in groups[key] else r
     tasks = []
-    for task_id, by_arm in arms.items():
-        if by_arm.get("plain") and by_arm.get("ctxp"):
-            plain = sum(by_arm["plain"]) / len(by_arm["plain"])
-            ctxp = sum(by_arm["ctxp"]) / len(by_arm["ctxp"])
-            tasks.append({"task_id": task_id, "plain_avg": round(plain), "ctxp_avg": round(ctxp),
-                          "runs": len(by_arm["plain"]) + len(by_arm["ctxp"]),
-                          "saving_pct": round((1 - ctxp / plain) * 100, 1)})
+    for key, group in sorted(groups.items()):
+        reps = {rep for rep, arm in group}
+        if any(group.get((rep, arm)) is None for rep in reps for arm in ("plain", "ctxp")):
+            continue
+        arms = {arm: [group[(rep, arm)] for rep in reps] for arm in ("plain", "ctxp")}
+        if any(type(r.get("total_tokens")) is not int or r["total_tokens"] <= 0
+               or type(r.get("accepted")) is not bool for records in arms.values() for r in records):
+            continue
+        totals = {a: sum(r["total_tokens"] for r in rs) for a, rs in arms.items()}
+        successes = {a: sum(r["accepted"] and r.get("exit_code") == 0 for r in rs) for a, rs in arms.items()}
+        comparable = successes["plain"] == successes["ctxp"] == len(reps)
+        tasks.append({"task_id": key[3], "benchmark_id": key[0], "agent": key[1], "revision": key[2],
+                      "plain_avg": round(totals["plain"]/len(reps)), "ctxp_avg": round(totals["ctxp"]/len(reps)),
+                      "plain_success": successes["plain"], "ctxp_success": successes["ctxp"],
+                      "pairs": len(reps), "runs": 2*len(reps),
+                      "saving_pct": round((1-totals["ctxp"]/totals["plain"])*100,1) if comparable else None})
     if not tasks:
         return None
-    plain_total = sum(t["plain_avg"] for t in tasks)
-    ctxp_total = sum(t["ctxp_avg"] for t in tasks)
-    return {"tasks": tasks, "plain_avg_total": plain_total, "ctxp_avg_total": ctxp_total,
-            "saving_pct": round((1 - ctxp_total / plain_total) * 100, 1)}
+    cohorts = {(r["benchmark_id"],r["agent"],r["revision"]) for r in tasks}
+    p = sum(r["plain_avg"] for r in tasks)
+    c = sum(r["ctxp_avg"] for r in tasks)
+    saving = round((1-c/p)*100,1) if p and len(cohorts)==1 and all(r["saving_pct"] is not None for r in tasks) else None
+    return {"tasks":tasks,"plain_avg_total":p if len(cohorts)==1 else None,
+            "ctxp_avg_total":c if len(cohorts)==1 else None,"saving_pct":saving}
 
 
 def run_tokens_command(root: Path) -> int:
@@ -241,11 +256,11 @@ def run_tokens_command(root: Path) -> int:
     print("\nMeasured agent token use (ctxp benchmark; total tokens incl. subagents and cache):")
     if measured:
         for task in measured["tasks"]:
-            print(f"  {task['task_id']:<24} plain {task['plain_avg']:>9,}  ctxp {task['ctxp_avg']:>9,}  "
-                  f"{task['saving_pct']:+.1f}% saved  ({task['runs']} runs)")
-        verdict = "saved" if measured["saving_pct"] >= 0 else "MORE than plain"
-        print(f"  {'Overall':<24} plain {measured['plain_avg_total']:>9,}  ctxp {measured['ctxp_avg_total']:>9,}  "
-              f"{abs(measured['saving_pct']):.1f}% {verdict}")
+            print(f"  {task['task_id']} ({task['agent']}): {task['plain_avg']} -> {task['ctxp_avg']} tokens; accepted {task['plain_success']}/{task['pairs']} vs {task['ctxp_success']}/{task['pairs']}")
+        if measured["saving_pct"] is None:
+            print("  No quality-gated aggregate savings claim.")
+        else:
+            print(f"  Overall quality-gated savings: {measured['saving_pct']:+.1f}%")
     else:
         print("  (no benchmark yet; run `ctxp benchmark` to measure real savings on your own tasks)")
 

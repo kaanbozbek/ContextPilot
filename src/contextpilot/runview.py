@@ -46,15 +46,24 @@ def claude_total_tokens(event: dict) -> int | None:
     `modelUsage` aggregates every model call of the session (sub-agents too);
     the top-level `usage` only covers the main agent, which under-counts runs
     that delegate. Falls back to `usage` when `modelUsage` is absent."""
+    from .usage_budget import token_total
     models = event.get("modelUsage")
     if isinstance(models, dict) and models:
-        return sum(_int(m.get(k)) for m in models.values() if isinstance(m, dict)
-                   for k in ("inputTokens", "outputTokens", "cacheReadInputTokens", "cacheCreationInputTokens"))
+        totals = []
+        for m in models.values():
+            if not isinstance(m, dict):
+                return None
+            usage = {dst:m[src] for src,dst in (
+                ("inputTokens","input_tokens"),("outputTokens","output_tokens"),
+                ("cacheReadInputTokens","cache_read_input_tokens"),
+                ("cacheCreationInputTokens","cache_creation_input_tokens")) if src in m}
+            total = token_total("claude",usage)
+            if total is None:
+                return None
+            totals.append(total)
+        return sum(totals)
     usage = event.get("usage")
-    if isinstance(usage, dict) and usage:
-        return sum(_int(usage.get(k)) for k in ("input_tokens", "output_tokens", "cache_read_input_tokens",
-                                                 "cache_creation_input_tokens"))
-    return None
+    return token_total("claude",usage) if isinstance(usage,dict) else None
 
 
 def agent_message(raw: str) -> dict:
@@ -81,6 +90,7 @@ def agent_message(raw: str) -> dict:
                               for d in event.get("permission_denials") or [] if isinstance(d, dict)]
             return out
     texts, total, turns = [], 0, 0
+    incomplete = False
     for line in (raw or "").splitlines():
         try:
             event = json.loads(line)
@@ -90,15 +100,22 @@ def agent_message(raw: str) -> dict:
             continue
         if event.get("type") == "thread.started" and isinstance(event.get("thread_id"), str):
             out["session_id"] = event["thread_id"]
-        if event.get("type") == "turn.completed" and isinstance(event.get("usage"), dict):
-            # Codex: cached_input_tokens is a subset of input_tokens.
-            total += _int(event["usage"].get("input_tokens")) + _int(event["usage"].get("output_tokens"))
+        if event.get("type") in ("turn.failed", "error"):
+            out["is_error"] = True
+        if event.get("type") == "turn.completed":
+            from .usage_budget import token_total
+            usage = event.get("usage")
+            count = token_total("codex", usage) if isinstance(usage, dict) else None
+            if count is None:
+                incomplete = True
+            else:
+                total += count
             turns += 1
         item = event.get("item")
         if isinstance(item, dict) and item.get("type") in ("agent_message", "assistant_message") and item.get("text"):
             texts.append(str(item["text"]).strip())
     if turns:
-        out.update(total_tokens=total, num_turns=turns)
+        out.update(total_tokens=None if incomplete else total, num_turns=turns)
     if texts:
         out.update(parsed=True, text="\n\n".join(texts))
     return out

@@ -50,7 +50,10 @@ def parse_usage(agent: str, output: str) -> dict:
             except ValueError:
                 continue
             if isinstance(event, dict) and event.get("type") == "turn.completed":
-                for key, value in (event.get("usage") or {}).items():
+                from .usage_budget import token_total
+                if not isinstance(event.get("usage"), dict) or token_total("codex", event["usage"]) is None:
+                    return {}
+                for key, value in event["usage"].items():
                     if isinstance(value, int) and not isinstance(value, bool):
                         usage[key] = usage.get(key, 0) + value
         return usage
@@ -245,7 +248,7 @@ def run_agent(root: Path, task: str, agent: str, execute: bool, check: bool, rev
             review_usage = parse_usage(agent, reviewed.stdout)
             budget.record("review", review_usage, reported_total=review_message.get("total_tokens"))
             turns.append(review_message["num_turns"])
-            review_data.update(status="completed" if reviewed.returncode == 0 else "failed",
+            review_data.update(status="completed" if reviewed.returncode == 0 and review_message["parsed"] and not review_message["is_error"] and not review_message["denials"] else "failed",
                                usage=review_usage,
                                text=(review_message["text"] if review_message["parsed"] else reviewed.stdout)[-6000:])
         except (OSError, subprocess.TimeoutExpired) as exc:
@@ -274,7 +277,7 @@ def run_agent(root: Path, task: str, agent: str, execute: bool, check: bool, rev
     if _record_callback is not None:
         _record_callback(telemetry)
     print(json.dumps(telemetry, indent=2))
-    if result.returncode or message["is_error"] or (_workflow and denials) or review_data["status"] in ("failed", "error"):
+    if result.returncode or message["is_error"] or denials or not message["parsed"] or review_data["status"] in ("failed", "error"):
         return 1
     if repair and repair_data["status"] != "passed":
         return 1
