@@ -50,3 +50,13 @@ jobs:
         with:
           name: retrieval-audit
           path: retrieval-audit.json
+
+      - name: Plain Git versus ContextPilot retrieval comparison
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
+        shell: bash
+        run: python benchmarks/plain_retrieval.py --target "$RUNNER_TEMP/contextpilot-audit-baseline" --reps 3 --output plain-retrieval.json
+      - uses: actions/upload-artifact@v4
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
+        with:
+          name: plain-retrieval
+          path: plain-retrieval.json
