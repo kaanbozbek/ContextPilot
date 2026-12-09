@@ -25,17 +25,21 @@ REPORT_RULE = ("Do not spawn subagents for small tasks. End with a short plain r
                "will continue this session.")
 
 
-def agent_command(executable: str, agent: str, resume: str | None = None) -> list[str]:
+def agent_command(executable: str, agent: str, resume: str | None = None, model: str | None = None) -> list[str]:
     """`resume` continues an earlier agent session (Claude session id /
     Codex thread id) so the user can answer the agent's question."""
     if agent == "codex":
         cmd = [executable, "exec", "--json", "--sandbox", "workspace-write"]
+        if model:
+            cmd += ["--model", model]
         return cmd + (["resume", resume, "-"] if resume else ["-"])
     if agent == "claude":
         # Headless (-p) runs cannot answer permission prompts, so "default" denies
         # every edit. acceptEdits allows file edits in the project; shell commands
         # still need an explicit allow rule.
         cmd = [executable, "-p", "--output-format", "json", "--permission-mode", "acceptEdits"]
+        if model:
+            cmd += ["--model", model]
         return cmd + (["--resume", resume] if resume else [])
     raise ValueError("Unsupported agent")
 
@@ -96,7 +100,7 @@ def run_checks(root: Path, paths: list[str], commands: list[str] | None = None,
 
 def run_agent(root: Path, task: str, agent: str, execute: bool, check: bool, review: bool = False,
               resume: str | None = None, repair: int = 0, token_budget: int | None = None,
-              *, _workflow: bool = False, _record_callback=None) -> int:
+              *, _workflow: bool = False, _record_callback=None, model: str | None = None) -> int:
     root = root.resolve()
     if token_budget is not None and (not isinstance(token_budget, int)
                                      or isinstance(token_budget, bool) or token_budget <= 0):
@@ -144,7 +148,7 @@ def run_agent(root: Path, task: str, agent: str, execute: bool, check: bool, rev
                   "or contextpilot_expand_context via MCP. " + REPORT_RULE + "\n\n" + bundle)
     started = time.monotonic()
     try:
-        result = subprocess.run(agent_command(executable, agent, resume), cwd=root, input=prompt,
+        result = subprocess.run(agent_command(executable, agent, resume, model), cwd=root, input=prompt,
                                 text=True, encoding="utf-8", errors="replace",
                                 stdout=subprocess.PIPE, timeout=1800)
     except (OSError, subprocess.TimeoutExpired) as exc:
@@ -181,7 +185,7 @@ def run_agent(root: Path, task: str, agent: str, execute: bool, check: bool, rev
                 repair_data["attempted"] += 1
                 log_info(f"Repair attempt {repair_data['attempted']}/{repair}")
                 try:
-                    result = subprocess.run(agent_command(executable, agent, session), cwd=root,
+                    result = subprocess.run(agent_command(executable, agent, session, model), cwd=root,
                                             input=repair_prompt(checks), text=True, encoding="utf-8",
                                             errors="replace", stdout=subprocess.PIPE, timeout=1800)
                 except (OSError, subprocess.TimeoutExpired) as exc:

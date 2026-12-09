@@ -1,19 +1,9 @@
-"""`ctxp benchmark` — measure real token savings on your own tasks.
-
-Each task runs in two throwaway Git worktrees at HEAD:
-  plain  the agent alone, with ContextPilot files and instructions removed
-  ctxp   `ctxp run --execute` (bundle + focused prompt)
-Arms alternate order per repetition. Results (total tokens including
-subagents and cache reads, turns, duration, changed files) are appended to
-`.ai-context/benchmark.jsonl`; `ctxp tokens` and the dashboard read them.
-Each run's agent report and diff go to `.ai-context/benchmark/<id>/`, with
-an index.md to compare the arms, since fewer tokens only count if the
-work is as good.
-Nothing in your working tree changes; the worktrees are removed afterwards.
-"""
+"""Paired real-agent benchmark: isolated clones, explicit model and external quality verifier."""
 from __future__ import annotations
 
+import hashlib
 import json
+import uuid
 import os
 import re
 import shutil
@@ -32,56 +22,88 @@ from .runview import agent_message, parse_run_output
 _INTEGRATION_PATHS = (".ai-context", ".claude/skills/contextpilot", ".agents/skills/contextpilot",
                       ".github/instructions/contextpilot.instructions.md")
 _INSTRUCTION_FILES = ("CLAUDE.md", "AGENTS.md", ".github/copilot-instructions.md")
-_HEADING = re.compile(r"^#{1,2} ", re.M)
+_MANAGED = re.compile(r"<!-- BEGIN CONTEXTPILOT MANAGED SECTION -->.*?<!-- END CONTEXTPILOT MANAGED SECTION -->|<!-- (?:ctxp|ai-context):begin:([^>]+?) -->.*?<!-- (?:ctxp|ai-context):end:\1 -->", re.S)
+_HEADING = re.compile(r"^#{1,2} .+$", re.M)
 _GIT_ID = ["-c", "user.name=ctxp-benchmark", "-c", "user.email=ctxp-benchmark@localhost"]
 
 
 def strip_contextpilot(text: str) -> str:
-    """Drop the top-level sections of an instructions file that mention ContextPilot."""
+    """Remove managed blocks and dedicated legacy headings, not mixed instructions."""
+    text = _MANAGED.sub("", text)
     starts = [m.start() for m in _HEADING.finditer(text)]
     if not starts or starts[0] != 0:
         starts = [0] + starts
     sections = [text[a:b] for a, b in zip(starts, starts[1:] + [len(text)])]
-    keep = [s for s in sections if not re.search(r"contextpilot|\bctxp\b", s, re.I)]
-    return "".join(keep).strip()
+    return "".join(s for s in sections if not re.match(
+        r"^#{1,2} ContextPilot(?: Instructions)?\s*(?:\n|$)", s, re.I)).strip()
+
+
+def _git(tree: Path, *args: str) -> str:
+    return subprocess.run(["git", *args], cwd=tree, check=True, capture_output=True,
+                          text=True, encoding="utf-8", errors="replace", timeout=120).stdout
 
 
 def _prepare_plain(tree: Path) -> None:
+    # Identical neutral checkout in both arms; isolate the runner/bundle effect.
     for rel in _INTEGRATION_PATHS:
         target = tree / rel
-        if target.is_dir():
-            shutil.rmtree(target, ignore_errors=True)
+        if target.is_symlink():
+            target.unlink()
+        elif target.is_dir():
+            shutil.rmtree(target)
         elif target.exists():
             target.unlink()
     for rel in _INSTRUCTION_FILES:
         target = tree / rel
-        if target.is_file():
-            kept = strip_contextpilot(target.read_text(encoding="utf-8", errors="replace"))
-            if kept:
-                target.write_text(kept + "\n", encoding="utf-8")
-            else:
-                target.unlink()
-    run(["git", "add", "-A"], cwd=tree)
-    # A commit on the detached worktree HEAD only; no branch of yours moves.
-    run(["git", *_GIT_ID, "commit", "-q", "--no-verify", "-m", "benchmark: plain arm without ContextPilot"],
-        cwd=tree)
+        if target.is_file() and not target.is_symlink():
+            original = target.read_text(encoding="utf-8", errors="replace")
+            kept = strip_contextpilot(original)
+            if kept != original.strip():
+                if kept:
+                    target.write_text(kept + "\n", encoding="utf-8")
+                else:
+                    target.unlink()
+    _git(tree, "add", "-A")
+    if _git(tree, "status", "--porcelain").strip():
+        subprocess.run(["git", *_GIT_ID, "-c", "core.hooksPath=" + os.devnull, "commit", "-q",
+                        "--no-verify", "-m", "benchmark: neutral instructions"], cwd=tree, check=True,
+                       capture_output=True, timeout=120,
+                       env={**os.environ, "GIT_AUTHOR_DATE": "2000-01-01T00:00:00Z",
+                            "GIT_COMMITTER_DATE": "2000-01-01T00:00:00Z"})
 
 
-def _reset(tree: Path) -> None:
-    run(["git", "reset", "-q", "--hard", "HEAD"], cwd=tree)
-    run(["git", "clean", "-qfd"], cwd=tree)
+def _fresh_clone(root: Path, tree: Path, commit: str) -> str:
+    """Separate Git objects, index, refs and ignored files per invocation.
+    This is filesystem isolation, not an OS sandbox."""
+    _git(root, "clone", "--no-local", "--no-checkout", "--", str(root), str(tree))
+    _git(tree, "checkout", "--detach", commit)
+    _git(tree, "remote", "remove", "origin")
+    _prepare_plain(tree)
+    return _git(tree, "rev-parse", "HEAD").strip()
 
 
-def _changed(tree: Path) -> list[str]:
-    files = run(["git", "diff", "--name-only", "HEAD"], cwd=tree).stdout.splitlines()
-    files += run(["git", "ls-files", "--others", "--exclude-standard"], cwd=tree).stdout.splitlines()
+def _verify(tree: Path, script: Path | None) -> dict:
+    if script is None:
+        return {"quality_status": "unverified", "verifier_exit_code": None}
+    try:
+        result = subprocess.run([sys.executable, str(script), str(tree)], cwd=tree,
+                                capture_output=True, timeout=600)
+        return {"quality_status": "passed" if result.returncode == 0 else "failed",
+                "verifier_exit_code": result.returncode}
+    except (OSError, subprocess.TimeoutExpired):
+        return {"quality_status": "error", "verifier_exit_code": None}
+
+
+def _changed(tree: Path, baseline: str = "HEAD") -> list[str]:
+    files = _git(tree, "diff", "--name-only", baseline).splitlines()
+    files += _git(tree, "ls-files", "--others", "--exclude-standard").splitlines()
     return sorted({f for f in files if f and not f.startswith(".ai-context/")})
 
 
-def _diff(tree: Path) -> str:
+def _diff(tree: Path, baseline: str = "HEAD") -> str:
     """Everything the agent changed, new files included (staged only to diff them)."""
-    run(["git", "add", "-A", "--", ".", ":!.ai-context"], cwd=tree)
-    return run(["git", "diff", "--cached", "HEAD", "--", ".", ":!.ai-context"], cwd=tree).stdout
+    _git(tree, "add", "-A", "--", ".", ":!.ai-context")
+    return _git(tree, "diff", "--cached", baseline, "--", ".", ":!.ai-context")
 
 
 def _save_artifacts(prefix: Path, report: str, diff: str) -> dict:
@@ -93,42 +115,48 @@ def _save_artifacts(prefix: Path, report: str, diff: str) -> dict:
     return {"report_file": report_path.name, "diff_file": diff_path.name}
 
 
-def _run_arm(arm: str, tree: Path, task: str, agent: str, executable: str, prefix: Path | None = None) -> dict:
-    _reset(tree)
+def _run_arm(arm: str, tree: Path, task: str, agent: str, executable: str,
+             baseline: str, model: str, verifier: Path | None, prefix: Path) -> dict:
     report = ""
     started = time.monotonic()
+    tokens = turns = None
+    exit_code = -1
+    denied = False
     try:
-        if arm == "plain":
-            proc = subprocess.run(agent_command(executable, agent), cwd=tree,
-                                  input=task + "\n\nDo not commit or push.", capture_output=True, text=True,
+        if arm in ("plain", "policy"):
+            from .orchestrator import REPORT_RULE
+            prompt = task + "\n\nDo not commit or push."
+            if arm == "policy":
+                prompt += " " + REPORT_RULE
+            proc = subprocess.run(agent_command(executable, agent, model=model), cwd=tree,
+                                  input=prompt, capture_output=True, text=True,
                                   encoding="utf-8", errors="replace", timeout=1800)
             message = agent_message(proc.stdout)
             tokens, turns = message["total_tokens"], message["num_turns"]
             report = message["text"]
+            denied = bool(message["denials"] or message["is_error"])
         else:
             proc = subprocess.run([sys.executable, "-m", "contextpilot.cli", "run", task, "--agent", agent,
-                                   "--execute"], cwd=tree, capture_output=True, text=True,
+                                   "--model", model, "--execute"], cwd=tree, capture_output=True, text=True,
                                   encoding="utf-8", errors="replace", timeout=1800,
                                   env={**os.environ, "NO_COLOR": "1"})
             parsed = parse_run_output(proc.stdout + "\n" + proc.stderr)
             tokens, turns = parsed["total_tokens"], parsed["num_turns"]
             report = parsed["agent_text"]
+            denied = bool(parsed["denials"] or (parsed["telemetry"] or {}).get("permission_denials"))
         exit_code = proc.returncode
-        error = "" if tokens is not None else ((proc.stderr or "") + (proc.stdout or "")).strip()[-400:]
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        log_error(f"{arm} run did not complete: {exc}")
-        tokens = turns = None
-        exit_code = -1
-        error = str(exc)
-    row = {"arm": arm, "total_tokens": tokens, "num_turns": turns, "exit_code": exit_code,
-           "duration_seconds": round(time.monotonic() - started, 1), "changed_files": _changed(tree)}
-    if error:
-        row["error"] = error
-        log_error(f"{arm} run gave no token data: {error.splitlines()[-1] if error.splitlines() else '?'}")
-    if prefix is not None:
-        row.update(_save_artifacts(prefix, report or error, _diff(tree)))
-    _reset(tree)
-    return row
+    except (OSError, subprocess.TimeoutExpired):
+        log_error(f"{arm} invocation failed or timed out.")
+    duration = round(time.monotonic() - started, 3)
+    changed = _changed(tree, baseline)
+    committed = _git(tree, "rev-parse", "HEAD").strip() != baseline
+    artifacts = _save_artifacts(prefix, report, _diff(tree, baseline))
+    quality = _verify(tree, verifier)
+    if exit_code or denied or committed:
+        quality["quality_status"] = "failed"
+    return {"arm": arm, "total_tokens": tokens, "num_turns": turns, "exit_code": exit_code,
+            "duration_seconds": duration, "changed_files": changed,
+            "permission_denied": denied, "unexpected_commit": committed, **artifacts, **quality}
 
 
 def _write_index(runs_dir: Path, rows: list[dict]) -> None:
@@ -150,77 +178,94 @@ def _write_index(runs_dir: Path, rows: list[dict]) -> None:
     (runs_dir / "index.md").write_text("\n".join(lines), encoding="utf-8")
 
 
-def run_benchmark(root: Path, tasks: list[str], agent: str, reps: int, yes: bool) -> int:
-    from .tokens import summarize_benchmark
+def run_benchmark(root: Path, tasks: list[str], agent: str, reps: int, yes: bool,
+                  model: str | None = None, verify_scripts: list[str] | None = None,
+                  policy_control: bool = False) -> int:
+    from .tokens import summarize_benchmark, benchmark_quality
+    root = root.resolve()
     tasks = [t.strip() for t in tasks if t.strip()]
-    if not tasks:
-        log_error("Give at least one --task.")
+    if not tasks or not 1 <= reps <= 20:
+        log_error("Give at least one --task and 1–20 repetitions.")
         return 2
-    if run(["git", "rev-parse", "--verify", "HEAD"], cwd=root).returncode:
-        log_error("Benchmark needs a Git repository with at least one commit.")
+    if not model or not model.strip():
+        log_error("Pin the same provider model for every arm with --model.")
         return 2
+    scripts = [Path(p).resolve() for p in (verify_scripts or [])]
+    if scripts and len(scripts) not in (1, len(tasks)):
+        log_error("Supply one --verify-script for all tasks, or one per task.")
+        return 2
+    if any(not p.is_file() or p.is_relative_to(root) for p in scripts):
+        log_error("Verifier must be an existing trusted Python script outside the project.")
+        return 2
+    commit = _git(root, "rev-parse", "--verify", "HEAD").strip()
+    arms = ["plain", "ctxp"] + (["policy"] if policy_control else [])
+    total_runs = len(tasks) * reps * len(arms)
+    if not yes:
+        print(f"This runs {total_runs} real {agent} sessions at {commit[:8]} with model {model}. "
+              "Each starts in a new clone. Re-run with --yes to spend agent quota.")
+        if not scripts:
+            print("No independent verifier: results will be unverified, with no savings claim.")
+        return 0
     executable = shutil.which(agent)
     if not executable:
         log_error(f"{agent} CLI not found. Install and authenticate it first.")
         return 2
-    total_runs = len(tasks) * reps * 2
-    if not yes:
-        print(f"This runs {total_runs} real {agent} sessions ({len(tasks)} task(s) x {reps} rep(s) x 2 arms) "
-              f"in throwaway worktrees and uses your {agent} quota/tokens.\nRe-run with --yes to start.")
-        return 0
-    base = Path(tempfile.mkdtemp(prefix="ctxp-bench-"))
-    trees = {"plain": base / "plain", "ctxp": base / "ctxp"}
+    executable = str(Path(executable).resolve())
+    version_result = subprocess.run([executable, "--version"], capture_output=True, text=True, timeout=30)
+    if version_result.returncode or not version_result.stdout.strip():
+        log_error("Cannot identify provider CLI version.")
+        return 2
+    cli_version = version_result.stdout.strip()
     out = root / ".ai-context" / "benchmark.jsonl"
     out.parent.mkdir(exist_ok=True)
+    bench_id = uuid.uuid4().hex
+    runs_dir = out.parent / "benchmark" / bench_id
     rows = []
-    try:
-        for tree in trees.values():
-            added = run(["git", "worktree", "add", "-q", "--detach", str(tree), "HEAD"], cwd=root)
-            if added.returncode:
-                log_error(f"git worktree add failed: {added.stderr.strip()}")
-                return 2
-        _prepare_plain(trees["plain"])
-        bench_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-        runs_dir = root / ".ai-context" / "benchmark" / bench_id
+    with tempfile.TemporaryDirectory(prefix="ctxp-bench-") as d:
+        base = Path(d)
+        snapshots = []
+        for i, script in enumerate(scripts):
+            copy = base / f"oracle-{i}.py"
+            shutil.copyfile(script, copy)
+            snapshots.append((copy, hashlib.sha256(copy.read_bytes()).hexdigest()))
         done = 0
         for rep in range(1, reps + 1):
-            for task in tasks:
-                order = ("plain", "ctxp") if rep % 2 else ("ctxp", "plain")
+            for idx, task in enumerate(tasks):
+                shift = (rep - 1) % len(arms)
+                order = arms[shift:] + arms[:shift]
+                task_id = f"{slugify(task)[:32]}-{hashlib.sha256(task.encode()).hexdigest()[:12]}-{idx}"
+                verifier, digest = snapshots[0 if len(snapshots) == 1 else idx] if snapshots else (None, None)
                 for arm in order:
                     done += 1
-                    log_info(f"[{done}/{total_runs}] {arm:<5} rep {rep}: {task[:70]}")
-                    task_id = slugify(task)[:48]
-                    row = _run_arm(arm, trees[arm], task, agent, executable,
-                                   prefix=runs_dir / f"{task_id}_{arm}_r{rep}")
-                    row.update(benchmark_id=bench_id, timestamp=datetime.now(timezone.utc).isoformat(),
-                               agent=agent, rep=rep, task_id=task_id, task=task[:500])
+                    log_info(f"[{done}/{total_runs}] {arm} rep {rep}: {task[:70]}")
+                    tree = base / f"run-{done}"
+                    try:
+                        baseline = _fresh_clone(root, tree, commit)
+                        row = _run_arm(arm, tree, task, agent, executable, baseline, model, verifier,
+                                       runs_dir / f"{task_id}_{arm}_r{rep}")
+                        if verifier and hashlib.sha256(verifier.read_bytes()).hexdigest() != digest:
+                            row["quality_status"] = "error"
+                    except (OSError, subprocess.SubprocessError, ValueError):
+                        row = {"arm": arm, "total_tokens": None, "num_turns": None,
+                               "exit_code": -1, "quality_status": "error", "changed_files": []}
+                    finally:
+                        shutil.rmtree(tree, ignore_errors=True)
+                    row.update(schema_version=2, benchmark_id=bench_id, source_commit=commit,
+                               model=model, cli_version=cli_version, verifier_sha256=digest,
+                               expected_reps=reps, expected_tasks=len(tasks),
+                               timestamp=datetime.now(timezone.utc).isoformat(),
+                               agent=agent, rep=rep, task_id=task_id, task=task)
                     rows.append(row)
                     with out.open("a", encoding="utf-8") as stream:
                         stream.write(json.dumps(row, ensure_ascii=False) + "\n")
-                    tokens = row["total_tokens"]
-                    print(f"    {tokens:,} tokens, {row['num_turns']} turns, {row['duration_seconds']}s, "
-                          f"{len(row['changed_files'])} file(s) changed, exit {row['exit_code']}"
-                          if isinstance(tokens, int) else f"    no token data (exit {row['exit_code']})",
-                          flush=True)
-    finally:
-        for tree in trees.values():
-            run(["git", "worktree", "remove", "--force", str(tree)], cwd=root)
-        run(["git", "worktree", "prune"], cwd=root)
-        shutil.rmtree(base, ignore_errors=True)
-    if rows:
-        _write_index(runs_dir, rows)
+                    print(f"    {row['total_tokens']} tokens; quality={row['quality_status']}; exit={row['exit_code']}", flush=True)
+    _write_index(runs_dir, rows)
+    print("\nAll attempts (including failures and missing usage):")
+    print(json.dumps(benchmark_quality(rows), indent=2))
     summary = summarize_benchmark(rows)
-    print("\nResult (average total tokens per run, incl. subagents and cache reads):")
-    if not summary:
-        print("  Not enough successful runs in both arms to compare.")
+    if summary is None:
+        print("No savings claim: one or more planned pairs lack complete, independently verified success.")
         return 1
-    for task in summary["tasks"]:
-        print(f"  {task['task_id'][:40]:<40} plain {task['plain_avg']:>9,}  ctxp {task['ctxp_avg']:>9,}  "
-              f"{task['saving_pct']:+.1f}% saved")
-    word = "fewer" if summary["saving_pct"] >= 0 else "MORE"
-    print(f"\nContextPilot used {abs(summary['saving_pct']):.1f}% {word} tokens than the plain agent "
-          f"across {len(summary['tasks'])} task(s). Check the changed files above to make sure both arms "
-          f"actually did the task; token savings mean nothing if quality dropped.")
-    log_info(f"Saved to {out.relative_to(root)}; `ctxp tokens` and the dashboard show the running totals.")
-    log_info(f"Reports and diffs to compare: {(runs_dir / 'index.md').relative_to(root)}")
+    print(json.dumps(summary, indent=2))
+    log_info(f"Reports and diffs: {(runs_dir / 'index.md').relative_to(root)}")
     return 0
