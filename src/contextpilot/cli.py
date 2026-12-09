@@ -116,6 +116,7 @@ def build_parser() -> argparse.ArgumentParser:
                          help="A task to run in both arms; repeat for several tasks.")
     p_bench.add_argument("--agent", choices=["codex", "claude"], default="claude")
     p_bench.add_argument("--reps", type=int, default=2, help="Repetitions per task and arm (default 2).")
+    p_bench.add_argument("--acceptance", type=Path, help="Independent Python validator outside the repo; receives clone path and task.")
     p_bench.add_argument("--yes", action="store_true", help="Start the runs (they use your agent quota).")
     p_bench.add_argument("path", nargs="?", default=".")
 
@@ -342,7 +343,7 @@ def main(argv: list[str] | None = None) -> int:
                              resume=args.resume, repair=args.repair, token_budget=args.token_budget)
         elif command == "benchmark":
             from .benchmark import run_benchmark
-            return run_benchmark(detect_repo_root(path), args.task, args.agent, max(1, args.reps), args.yes)
+            return run_benchmark(detect_repo_root(path), args.task, args.agent, max(1, args.reps), args.yes, args.acceptance)
         elif command == "expand":
             import json
             from .expansion import expand_context

@@ -14,6 +14,8 @@ Nothing in your working tree changes; the worktrees are removed afterwards.
 from __future__ import annotations
 
 import json
+import hashlib
+import uuid
 import os
 import re
 import shutil
@@ -38,12 +40,11 @@ _GIT_ID = ["-c", "user.name=ctxp-benchmark", "-c", "user.email=ctxp-benchmark@lo
 
 def strip_contextpilot(text: str) -> str:
     """Drop the top-level sections of an instructions file that mention ContextPilot."""
-    starts = [m.start() for m in _HEADING.finditer(text)]
-    if not starts or starts[0] != 0:
-        starts = [0] + starts
-    sections = [text[a:b] for a, b in zip(starts, starts[1:] + [len(text)])]
-    keep = [s for s in sections if not re.search(r"contextpilot|\bctxp\b", s, re.I)]
-    return "".join(keep).strip()
+    # Remove only marked managed blocks; never delete an entire user section
+    # just because it mentions ContextPilot.
+    text = re.sub(r"<!-- BEGIN CONTEXTPILOT MANAGED SECTION -->.*?<!-- END CONTEXTPILOT MANAGED SECTION -->\s*", "", text, flags=re.S)
+    text = re.sub(r"<!-- (ctxp|ai-context):begin:([\w-]+) -->.*?<!-- \1:end:\2 -->\s*", "", text, flags=re.S)
+    return text.strip()
 
 
 def _prepare_plain(tree: Path) -> None:
@@ -67,9 +68,12 @@ def _prepare_plain(tree: Path) -> None:
         cwd=tree)
 
 
-def _reset(tree: Path) -> None:
-    run(["git", "reset", "-q", "--hard", "HEAD"], cwd=tree)
-    run(["git", "clean", "-qfd"], cwd=tree)
+def _reset(tree: Path, revision: str) -> None:
+    # Only called in disposable benchmark clones, never in the user's repo.
+    for args in (["git", "reset", "-q", "--hard", revision], ["git", "clean", "-qffdx"]):
+        result = run(args, cwd=tree)
+        if result.returncode:
+            raise RuntimeError("Benchmark reset failed: " + result.stderr.strip())
 
 
 def _changed(tree: Path) -> list[str]:
@@ -93,8 +97,9 @@ def _save_artifacts(prefix: Path, report: str, diff: str) -> dict:
     return {"report_file": report_path.name, "diff_file": diff_path.name}
 
 
-def _run_arm(arm: str, tree: Path, task: str, agent: str, executable: str, prefix: Path | None = None) -> dict:
-    _reset(tree)
+def _run_arm(arm: str, tree: Path, task: str, agent: str, executable: str, prefix: Path | None = None,
+             *, revision: str, acceptance: Path | None = None) -> dict:
+    _reset(tree, revision)
     report = ""
     started = time.monotonic()
     try:
@@ -105,6 +110,7 @@ def _run_arm(arm: str, tree: Path, task: str, agent: str, executable: str, prefi
             message = agent_message(proc.stdout)
             tokens, turns = message["total_tokens"], message["num_turns"]
             report = message["text"]
+            agent_failed = message["is_error"] or bool(message["denials"]) or not message["parsed"]
         else:
             proc = subprocess.run([sys.executable, "-m", "contextpilot.cli", "run", task, "--agent", agent,
                                    "--execute"], cwd=tree, capture_output=True, text=True,
@@ -113,7 +119,8 @@ def _run_arm(arm: str, tree: Path, task: str, agent: str, executable: str, prefi
             parsed = parse_run_output(proc.stdout + "\n" + proc.stderr)
             tokens, turns = parsed["total_tokens"], parsed["num_turns"]
             report = parsed["agent_text"]
-        exit_code = proc.returncode
+            agent_failed = bool(parsed["denials"]) or not parsed["agent_parsed"]
+        exit_code = proc.returncode or int(agent_failed)
         error = "" if tokens is not None else ((proc.stderr or "") + (proc.stdout or "")).strip()[-400:]
     except (OSError, subprocess.TimeoutExpired) as exc:
         log_error(f"{arm} run did not complete: {exc}")
@@ -127,7 +134,16 @@ def _run_arm(arm: str, tree: Path, task: str, agent: str, executable: str, prefi
         log_error(f"{arm} run gave no token data: {error.splitlines()[-1] if error.splitlines() else '?'}")
     if prefix is not None:
         row.update(_save_artifacts(prefix, report or error, _diff(tree)))
-    _reset(tree)
+    row["accepted"] = None
+    if acceptance is not None:
+        # User-provided independent validator outside the agent's clone.
+        try:
+            verdict = subprocess.run([sys.executable, "-I", str(acceptance), str(tree), task],
+                                     cwd=acceptance.parent, capture_output=True, timeout=600)
+            row["accepted"] = verdict.returncode == 0 and exit_code == 0
+            row["acceptance_exit_code"] = verdict.returncode
+        except (OSError, subprocess.TimeoutExpired):
+            row["accepted"] = False
     return row
 
 
@@ -150,7 +166,8 @@ def _write_index(runs_dir: Path, rows: list[dict]) -> None:
     (runs_dir / "index.md").write_text("\n".join(lines), encoding="utf-8")
 
 
-def run_benchmark(root: Path, tasks: list[str], agent: str, reps: int, yes: bool) -> int:
+def run_benchmark(root: Path, tasks: list[str], agent: str, reps: int, yes: bool,
+                  acceptance: Path | None = None) -> int:
     from .tokens import summarize_benchmark
     tasks = [t.strip() for t in tasks if t.strip()]
     if not tasks:
@@ -168,19 +185,19 @@ def run_benchmark(root: Path, tasks: list[str], agent: str, reps: int, yes: bool
         print(f"This runs {total_runs} real {agent} sessions ({len(tasks)} task(s) x {reps} rep(s) x 2 arms) "
               f"in throwaway worktrees and uses your {agent} quota/tokens.\nRe-run with --yes to start.")
         return 0
+    if acceptance is not None:
+        acceptance = acceptance.resolve()
+        if not acceptance.is_file() or acceptance.is_relative_to(root.resolve()):
+            log_error("Acceptance script must exist outside the project.")
+            return 2
+    revision = run(["git", "rev-parse", "HEAD"], cwd=root).stdout.strip()
     base = Path(tempfile.mkdtemp(prefix="ctxp-bench-"))
     trees = {"plain": base / "plain", "ctxp": base / "ctxp"}
     out = root / ".ai-context" / "benchmark.jsonl"
     out.parent.mkdir(exist_ok=True)
     rows = []
     try:
-        for tree in trees.values():
-            added = run(["git", "worktree", "add", "-q", "--detach", str(tree), "HEAD"], cwd=root)
-            if added.returncode:
-                log_error(f"git worktree add failed: {added.stderr.strip()}")
-                return 2
-        _prepare_plain(trees["plain"])
-        bench_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        bench_id = uuid.uuid4().hex
         runs_dir = root / ".ai-context" / "benchmark" / bench_id
         done = 0
         for rep in range(1, reps + 1):
@@ -189,11 +206,26 @@ def run_benchmark(root: Path, tasks: list[str], agent: str, reps: int, yes: bool
                 for arm in order:
                     done += 1
                     log_info(f"[{done}/{total_runs}] {arm:<5} rep {rep}: {task[:70]}")
-                    task_id = slugify(task)[:48]
-                    row = _run_arm(arm, trees[arm], task, agent, executable,
-                                   prefix=runs_dir / f"{task_id}_{arm}_r{rep}")
+                    task_id = slugify(task)[:32] + "-" + hashlib.sha256(task.encode()).hexdigest()[:12]
+                    tree = trees[arm]
+                    # Each invocation gets a new independent local clone.
+                    # --no-local prevents sharing Git objects with the source.
+                    if tree.exists():
+                        shutil.rmtree(tree)
+                    cloned = run(["git", "clone", "-q", "--no-local", "--no-hardlinks", str(root), str(tree)])
+                    if cloned.returncode:
+                        raise RuntimeError("Clone failed: " + cloned.stderr.strip())
+                    if run(["git", "checkout", "-q", "--detach", revision], cwd=tree).returncode:
+                        raise RuntimeError("Could not pin benchmark revision")
+                    if arm == "plain":
+                        _prepare_plain(tree)
+                    arm_revision = run(["git", "rev-parse", "HEAD"], cwd=tree).stdout.strip()
+                    row = _run_arm(arm, tree, task, agent, executable,
+                                   prefix=runs_dir / f"{task_id}_{arm}_r{rep}",
+                                   revision=arm_revision, acceptance=acceptance)
+                    shutil.rmtree(tree)
                     row.update(benchmark_id=bench_id, timestamp=datetime.now(timezone.utc).isoformat(),
-                               agent=agent, rep=rep, task_id=task_id, task=task[:500])
+                               agent=agent, rep=rep, task_id=task_id, task=task[:500], revision=revision)
                     rows.append(row)
                     with out.open("a", encoding="utf-8") as stream:
                         stream.write(json.dumps(row, ensure_ascii=False) + "\n")
@@ -203,24 +235,21 @@ def run_benchmark(root: Path, tasks: list[str], agent: str, reps: int, yes: bool
                           if isinstance(tokens, int) else f"    no token data (exit {row['exit_code']})",
                           flush=True)
     finally:
-        for tree in trees.values():
-            run(["git", "worktree", "remove", "--force", str(tree)], cwd=root)
-        run(["git", "worktree", "prune"], cwd=root)
         shutil.rmtree(base, ignore_errors=True)
     if rows:
         _write_index(runs_dir, rows)
     summary = summarize_benchmark(rows)
-    print("\nResult (average total tokens per run, incl. subagents and cache reads):")
+    print("\nQuality-gated benchmark results:")
     if not summary:
-        print("  Not enough successful runs in both arms to compare.")
+        print("No comparable accepted pairs with complete usage. Inspect raw records; no savings claim.")
         return 1
     for task in summary["tasks"]:
-        print(f"  {task['task_id'][:40]:<40} plain {task['plain_avg']:>9,}  ctxp {task['ctxp_avg']:>9,}  "
-              f"{task['saving_pct']:+.1f}% saved")
-    word = "fewer" if summary["saving_pct"] >= 0 else "MORE"
-    print(f"\nContextPilot used {abs(summary['saving_pct']):.1f}% {word} tokens than the plain agent "
-          f"across {len(summary['tasks'])} task(s). Check the changed files above to make sure both arms "
-          f"actually did the task; token savings mean nothing if quality dropped.")
+        print(f"  {task['task_id']}: {task['plain_avg']} -> {task['ctxp_avg']} tokens; "
+              f"accepted {task['plain_success']}/{task['pairs']} vs {task['ctxp_success']}/{task['pairs']}")
+    if summary["saving_pct"] is None:
+        print("No quality-equivalent aggregate savings claim.")
+    else:
+        print(f"Quality-gated savings: {summary['saving_pct']:+.1f}%")
     log_info(f"Saved to {out.relative_to(root)}; `ctxp tokens` and the dashboard show the running totals.")
     log_info(f"Reports and diffs to compare: {(runs_dir / 'index.md').relative_to(root)}")
     return 0

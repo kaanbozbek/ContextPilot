@@ -38,20 +38,21 @@ class EfficiencyTests(unittest.TestCase):
             self.assertLess(len(bundle), 3000)
 
     def test_summarize_benchmark(self):
-        rows = [{"task_id": "t", "arm": "plain", "total_tokens": 100, "exit_code": 0},
-                {"task_id": "t", "arm": "plain", "total_tokens": 300, "exit_code": 0},
-                {"task_id": "t", "arm": "ctxp", "total_tokens": 150, "exit_code": 0},
-                {"task_id": "t", "arm": "ctxp", "total_tokens": 9999, "exit_code": 1},  # failed: ignored
-                {"task_id": "only-plain", "arm": "plain", "total_tokens": 50, "exit_code": 0}]
-        summary = summarize_benchmark(rows)
-        self.assertEqual(len(summary["tasks"]), 1)
-        self.assertEqual(summary["saving_pct"], 25.0)
-        self.assertIsNone(summarize_benchmark([]))
+        def row(arm, tokens, rep, accepted=True, agent="claude"):
+            return dict(task_id="t", arm=arm, total_tokens=tokens, rep=rep, accepted=accepted,
+                        agent=agent, revision="sha", benchmark_id="b", exit_code=0 if accepted else 1)
+        rows = [row("plain", 100, 1), row("ctxp", 80, 1)]
+        self.assertEqual(summarize_benchmark(rows)["saving_pct"], 20.0)
+        rows += [row("plain", 100, 2), row("ctxp", 9999, 2, False)]
+        result = summarize_benchmark(rows)
+        self.assertIsNone(result["saving_pct"])
+        self.assertEqual(result["tasks"][0]["ctxp_success"], 1)
+        self.assertIsNone(summarize_benchmark([row("plain", 100, 1), row("ctxp", 10, 1, agent="codex")]))
+        self.assertIsNone(summarize_benchmark([row("plain", 0, 1), row("ctxp", 1, 1)]))
 
     def test_strip_contextpilot(self):
-        text = "# Project\nUse pnpm.\n\n# ContextPilot Instructions\nRun ctxp bundle.\n## Tests\nnpm test\n"
-        self.assertEqual(strip_contextpilot(text), "# Project\nUse pnpm.\n\n## Tests\nnpm test")
-        self.assertEqual(strip_contextpilot("# ContextPilot\nctxp only\n"), "")
+        text = "# Project\nUse pnpm. ContextPilot optional.\n<!-- ctxp:begin:test -->\nManaged\n<!-- ctxp:end:test -->\n## Tests\nnpm test\n"
+        self.assertEqual(strip_contextpilot(text), "# Project\nUse pnpm. ContextPilot optional.\n## Tests\nnpm test")
 
     def test_benchmark_artifacts(self):
         with tempfile.TemporaryDirectory() as d:

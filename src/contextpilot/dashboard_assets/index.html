@@ -405,10 +405,11 @@ function paintTokens(r) {
   let html = "<h1>Context Size &amp; Measured Savings</h1>";
   const m = r.measured;
   if (m) {
-    const word = m.saving_pct >= 0 ? "fewer" : "more";
-    html += `<div class="token-reduction">${Math.abs(m.saving_pct)}% ${word} agent tokens than a plain agent</div>`;
-    html += `<div class="token-note">Measured by <code>ctxp benchmark</code>: average total tokens per run (incl. subagents and cache reads), ${m.tasks.length} task(s): ` +
-      m.tasks.map(t => `<code>${t.task_id}</code> ${fmtNum(t.plain_avg)} → ${fmtNum(t.ctxp_avg)} (${t.saving_pct > 0 ? "+" : ""}${t.saving_pct}% saved)`).join(", ") + `.</div>`;
+    if (typeof m.saving_pct === "number") {
+      html += '<div class="token-reduction">' + Math.abs(m.saving_pct) + '% ' + (m.saving_pct >= 0 ? 'fewer' : 'more') + ' agent tokens (quality-gated)</div>';
+    } else {
+      html += '<div class="token-note">No quality-equivalent aggregate savings claim.</div>';
+    }
   } else {
     html += `<div class="token-note">No measured savings yet. Run <code>ctxp benchmark</code> to compare a plain agent with <code>ctxp run</code> on your own tasks. The bars below compare sizes only.</div>`;
   }
