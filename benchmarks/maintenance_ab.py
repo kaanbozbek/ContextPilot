@@ -129,6 +129,7 @@ def main():
     p.add_argument("--model")
     p.add_argument("--reps",type=int,choices=range(1,21),default=3)
     p.add_argument("--policy-control",action="store_true")
+    p.add_argument("--fixed-control",action="store_true")
     p.add_argument("--verify-only",action="store_true")
     p.add_argument("--execute",action="store_true")
     p.add_argument("--output",type=Path,default=Path("maintenance-ab-results"))
@@ -139,7 +140,7 @@ def main():
         p.error("Choose --verify-only or --execute")
     if not args.execute and not args.verify_only:
         print(json.dumps({"target_commit":PIN,"tasks":[c[0] for c in CASES],
-                          "sessions":len(CASES)*args.reps*(3 if args.policy_control else 2),
+                          "sessions":len(CASES)*args.reps*(2 + int(args.policy_control) + int(args.fixed_control)),
                           "note":"No agent invoked."},indent=2))
         return 0
     out=args.output.resolve()
@@ -172,7 +173,7 @@ def main():
         from contextpilot.benchmark import run_benchmark
         tasks=[c[1]+" Change only src/contextpilot/"+c[2]+". Do not commit or push." for c in CASES]
         code=run_benchmark(target,tasks,args.agent,args.reps,True,model=args.model,
-                           verify_scripts=[str(s) for s in scripts],policy_control=args.policy_control)
+                           verify_scripts=[str(s) for s in scripts],policy_control=args.policy_control,fixed_control=args.fixed_control)
         out.mkdir(parents=True)
         for name in ("benchmark.jsonl","benchmark"):
             src=target/".ai-context"/name
@@ -182,7 +183,7 @@ def main():
                 shutil.copy2(src,out/name)
         (out/"experiment.json").write_text(json.dumps({"target_commit":PIN,
             "implementation_commit":git(CURRENT,"rev-parse","HEAD").strip(),"model":args.model,
-            "agent":args.agent,"repetitions":args.reps,"policy_control":args.policy_control,
+            "agent":args.agent,"repetitions":args.reps,"policy_control":args.policy_control,"fixed_control":args.fixed_control,
             "oracles":results},indent=2),encoding="utf-8")
         print("Saved raw results to",out)
         return code

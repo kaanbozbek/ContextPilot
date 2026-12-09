@@ -24,9 +24,13 @@ _LIMITS = {
 }
 
 
-def context_budget(task: str) -> ContextBudget:
+def context_budget(task: str, context_mode: str | None = None) -> ContextBudget:
     intent = classify_intent(task)
     mode = intent["mode"]
+    if context_mode == "deep":
+        mode = "deep"
+    elif context_mode == "light" and mode == "deep":
+        mode = "standard"
     return ContextBudget(mode, *_LIMITS[mode], intent["reason"])
 
 

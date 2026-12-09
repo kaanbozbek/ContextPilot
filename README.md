@@ -319,3 +319,8 @@ The historical maintenance target is fetched at depth one, and verifier hashes a
 ### Plain Git retrieval control
 
 `python benchmarks/plain_retrieval.py --target /path/to/pinned-checkout --reps 3 --output plain-retrieval.json` compares targeted Git definition/reference search with ContextPilot on the same 16 maintenance prompts, capping both at eight file hints. Reports recall at three/eight, latency and hypothetical full-file read estimates; not actual agent token consumption. Natural-language query terms are explicit in the script. No API calls.
+
+
+### Selective initial context routing
+
+`ctxp run "Fix parse_usage" --context auto --execute` uses a conservative deterministic router (no model call). `auto` bypasses bundle generation for a verified single explicit path or unique tracked declaration in an apparently local task; risk/cross-cutting requests use deep context, other requests use light context. The router is a heuristic, not a semantic proof. Bypass retains runner policy, optional checks, repair, budget guard and usage telemetry; it is not the same as a bare provider invocation. The agent can still read files normally. `--context bypass|light|deep|classic` overrides the choice; classic retains the previous bundle generation behavior. Desktop mode selection and run telemetry expose the decision. Explicit `ctxp bundle` remains a full preparation command. The maintenance suite accepts both `--policy-control` and `--fixed-control` to compare four arms; the classic arm has its own quality-gated comparison. No model-token savings are inferred from bypass counts.

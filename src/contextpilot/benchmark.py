@@ -142,7 +142,7 @@ def _run_arm(arm: str, tree: Path, task: str, agent: str, executable: str,
             denied = bool(message["denials"] or message["is_error"])
         else:
             proc = subprocess.run([sys.executable, "-m", "contextpilot.cli", "run", task, "--agent", agent,
-                                   "--model", model, "--execute"], cwd=tree, capture_output=True, text=True,
+                                   "--model", model, "--context", "classic" if arm == "fixed" else "auto", "--execute"], cwd=tree, capture_output=True, text=True,
                                   encoding="utf-8", errors="replace", timeout=1800,
                                   env={**os.environ, "NO_COLOR": "1"})
             parsed = parse_run_output(proc.stdout + "\n" + proc.stderr)
@@ -185,7 +185,7 @@ def _write_index(runs_dir: Path, rows: list[dict]) -> None:
 
 def run_benchmark(root: Path, tasks: list[str], agent: str, reps: int, yes: bool,
                   model: str | None = None, verify_scripts: list[str] | None = None,
-                  policy_control: bool = False) -> int:
+                  policy_control: bool = False, fixed_control: bool = False) -> int:
     from .tokens import summarize_benchmark, benchmark_quality
     root = root.resolve()
     tasks = [t.strip() for t in tasks if t.strip()]
@@ -203,7 +203,7 @@ def run_benchmark(root: Path, tasks: list[str], agent: str, reps: int, yes: bool
         log_error("Verifier must be an existing trusted Python script outside the project.")
         return 2
     commit = _git(root, "rev-parse", "--verify", "HEAD").strip()
-    arms = ["plain", "ctxp"] + (["policy"] if policy_control else [])
+    arms = ["plain", "ctxp"] + (["policy"] if policy_control else []) + (["fixed"] if fixed_control else [])
     total_runs = len(tasks) * reps * len(arms)
     if not yes:
         print(f"This runs {total_runs} real {agent} sessions at {commit[:8]} with model {model}. "
@@ -268,6 +268,10 @@ def run_benchmark(root: Path, tasks: list[str], agent: str, reps: int, yes: bool
     print("\nAll attempts (including failures and missing usage):")
     print(json.dumps(benchmark_quality(rows), indent=2))
     summary = summarize_benchmark(rows)
+    if fixed_control:
+        fixed_rows = [{**r, "arm": "ctxp" if r["arm"] == "fixed" else "plain"}
+                      for r in rows if r["arm"] in ("plain", "fixed")]
+        print("Classic bundle control (same quality gate): " + json.dumps(summarize_benchmark(fixed_rows)))
     if summary is None:
         print("No savings claim: one or more planned pairs lack complete, independently verified success.")
         return 1

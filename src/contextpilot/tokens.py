@@ -206,7 +206,7 @@ def benchmark_quality(rows: list) -> dict:
     """All recorded attempts, including failures and missing token counters."""
     rows = _latest_benchmark(rows)
     results = {}
-    for arm in ("plain", "ctxp", "policy"):
+    for arm in ("plain", "ctxp", "policy", "fixed"):
         group = [r for r in rows if r.get("arm") == arm]
         if not group:
             continue
