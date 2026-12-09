@@ -1,0 +1,1120 @@
+{
+ "selection": "Per repository, the 10 most recent non-merge commits (as of 2026-12-09) whose subject starts with fix/fixes/fixed/bugfix, has at least 5 words after removing issue references, and changes 1-3 non-test, non-doc Python files. Prompt = cleaned subject; expected = those files; search tree = parent commit.",
+ "splits": {
+  "tuning": "used while developing the ranking changes",
+  "heldout": "evaluated once, after the changes were final"
+ },
+ "cases": [
+  {
+   "split": "tuning",
+   "repo": "click",
+   "url": "https://github.com/pallets/click",
+   "parent": "bb695aaecdef95832d167fc1d508921745aa824e",
+   "fix_commit": "c53d3732b9",
+   "prompt": "Fix `show_envvar` output for a sequence or an empty `envvar`",
+   "expected": [
+    "src/click/core.py"
+   ]
+  },
+  {
+   "split": "tuning",
+   "repo": "click",
+   "url": "https://github.com/pallets/click",
+   "parent": "08a7bc6d2a2af02268b09b3b5fd8079546c81c03",
+   "fix_commit": "fc518e4121",
+   "prompt": "Fix race condition on `KeyboardInterrupt` arriving in `Command.main()`",
+   "expected": [
+    "src/click/core.py"
+   ]
+  },
+  {
+   "split": "tuning",
+   "repo": "click",
+   "url": "https://github.com/pallets/click",
+   "parent": "420c8fb44eeadb537cae69d2fee3796e808558dd",
+   "fix_commit": "f58ca3e814",
+   "prompt": "Fix `copy`, `deepcopy` and `pickle` of `Sentinel` members",
+   "expected": [
+    "src/click/_utils.py"
+   ]
+  },
+  {
+   "split": "tuning",
+   "repo": "click",
+   "url": "https://github.com/pallets/click",
+   "parent": "27b3ee2633f80aeb04d6e15c2fb3c91542efa32b",
+   "fix_commit": "1ac08db953",
+   "prompt": "Fix ruff E501 line-too-long in PowerShell template",
+   "expected": [
+    "src/click/shell_completion.py"
+   ]
+  },
+  {
+   "split": "tuning",
+   "repo": "click",
+   "url": "https://github.com/pallets/click",
+   "parent": "916883afad450c0c9bbc4212817900949131adbd",
+   "fix_commit": "bec59289d8",
+   "prompt": "Fix `package_name` resolution when top-level module differs from distribution name",
+   "expected": [
+    "src/click/decorators.py"
+   ]
+  },
+  {
+   "split": "tuning",
+   "repo": "click",
+   "url": "https://github.com/pallets/click",
+   "parent": "8929d392781c8113bc569f388c15c47b94f86581",
+   "fix_commit": "762c97eef7",
+   "prompt": "Fix double-bracketing of choices in synopsis",
+   "expected": [
+    "src/click/core.py"
+   ]
+  },
+  {
+   "split": "tuning",
+   "repo": "click",
+   "url": "https://github.com/pallets/click",
+   "parent": "2b8ba4f57414b62b60ae481398547dfce1694248",
+   "fix_commit": "bff780ff9d",
+   "prompt": "Fix layout, align full version",
+   "expected": [
+    "src/click/_termui_impl.py"
+   ]
+  },
+  {
+   "split": "tuning",
+   "repo": "click",
+   "url": "https://github.com/pallets/click",
+   "parent": "1050d955ea5a219c72467ad832934ea80682b5fb",
+   "fix_commit": "7eb57cff7c",
+   "prompt": "Fix pager test race by raising before yield",
+   "expected": [
+    "src/click/_compat.py"
+   ]
+  },
+  {
+   "split": "tuning",
+   "repo": "click",
+   "url": "https://github.com/pallets/click",
+   "parent": "77bd81f3f0c9d7fc8e1ca83f641c41489c508991",
+   "fix_commit": "9a2d169fcf",
+   "prompt": "fix generic typed dict `TypeError` on Python 3.10",
+   "expected": [
+    "src/click/types.py"
+   ]
+  },
+  {
+   "split": "tuning",
+   "repo": "click",
+   "url": "https://github.com/pallets/click",
+   "parent": "5b1aba82745cbde04c75e0bab995e5ddf0804196",
+   "fix_commit": "b7e5fd4cc7",
+   "prompt": "Fix broken fish completion and multiline help string",
+   "expected": [
+    "src/click/shell_completion.py"
+   ]
+  },
+  {
+   "split": "tuning",
+   "repo": "flask",
+   "url": "https://github.com/pallets/flask",
+   "parent": "de8429ffda8cfb54db175529e2bae72a24e1fa7e",
+   "fix_commit": "7203feabf7",
+   "prompt": "Fix IPv6 server name parsing",
+   "expected": [
+    "src/flask/app.py"
+   ]
+  },
+  {
+   "split": "tuning",
+   "repo": "flask",
+   "url": "https://github.com/pallets/flask",
+   "parent": "ea08f155d8d37d515559534bbe0f80ef5185466c",
+   "fix_commit": "54c3f87af9",
+   "prompt": "fix type hint for `cli_runner.invoke`",
+   "expected": [
+    "src/flask/testing.py"
+   ]
+  },
+  {
+   "split": "tuning",
+   "repo": "flask",
+   "url": "https://github.com/pallets/flask",
+   "parent": "f958b6500b2aeb8edc578a07f00546becdad4c80",
+   "fix_commit": "a363642a32",
+   "prompt": "fix mypy finding with new werkzeug endpoint type",
+   "expected": [
+    "src/flask/wrappers.py"
+   ]
+  },
+  {
+   "split": "tuning",
+   "repo": "flask",
+   "url": "https://github.com/pallets/flask",
+   "parent": "3435d2ff1589eb0c1a85cc294a20985910a1a606",
+   "fix_commit": "1af8f95785",
+   "prompt": "fix super call in list comprehension",
+   "expected": [
+    "src/flask/cli.py"
+   ]
+  },
+  {
+   "split": "tuning",
+   "repo": "flask",
+   "url": "https://github.com/pallets/flask",
+   "parent": "345f18442ceb29f9e365af99fc85bdc5986323d2",
+   "fix_commit": "0ec9192cf2",
+   "prompt": "fix importing Markup from flask",
+   "expected": [
+    "src/flask/__init__.py"
+   ]
+  },
+  {
+   "split": "tuning",
+   "repo": "flask",
+   "url": "https://github.com/pallets/flask",
+   "parent": "fa1ee7066807c21256e90089731c548b313394d2",
+   "fix_commit": "d7b6c1f670",
+   "prompt": "Fix subdomain inheritance for nested blueprints.",
+   "expected": [
+    "src/flask/blueprints.py"
+   ]
+  },
+  {
+   "split": "tuning",
+   "repo": "flask",
+   "url": "https://github.com/pallets/flask",
+   "parent": "4984753dbf5a247f46e2903011c981d0709973ff",
+   "fix_commit": "a6a7a57380",
+   "prompt": "fix default value of app.env",
+   "expected": [
+    "src/flask/app.py"
+   ]
+  },
+  {
+   "split": "tuning",
+   "repo": "flask",
+   "url": "https://github.com/pallets/flask",
+   "parent": "88bcf78439b66b5fcba9f4d3a1c56307f98dbf1d",
+   "fix_commit": "3ba37d2afe",
+   "prompt": "fix uninstalled package tests under tox",
+   "expected": [
+    "src/flask/scaffold.py"
+   ]
+  },
+  {
+   "split": "tuning",
+   "repo": "flask",
+   "url": "https://github.com/pallets/flask",
+   "parent": "4346498c85848c53843b810537b83a8f6124c9d3",
+   "fix_commit": "166a2a6207",
+   "prompt": "Fix callback order for nested blueprints",
+   "expected": [
+    "src/flask/app.py"
+   ]
+  },
+  {
+   "split": "tuning",
+   "repo": "flask",
+   "url": "https://github.com/pallets/flask",
+   "parent": "399b851ed78ed985a222822114a01961c087f8fd",
+   "fix_commit": "a44c722860",
+   "prompt": "Fix registering a blueprint twice with differing names",
+   "expected": [
+    "src/flask/blueprints.py"
+   ]
+  },
+  {
+   "split": "tuning",
+   "repo": "requests",
+   "url": "https://github.com/psf/requests",
+   "parent": "661970d171d9c3e12e4c789c4768db647d8c4da0",
+   "fix_commit": "6f205ff422",
+   "prompt": "Fix `_encode_files` detection for `__getattr__`-based file wrappers",
+   "expected": [
+    "src/requests/models.py"
+   ]
+  },
+  {
+   "split": "tuning",
+   "repo": "requests",
+   "url": "https://github.com/psf/requests",
+   "parent": "5691f596134c2feb121e595c77a0178921fcce61",
+   "fix_commit": "e511bc7277",
+   "prompt": "Fix mutability issues with headers input types",
+   "expected": [
+    "src/requests/_types.py",
+    "src/requests/models.py",
+    "src/requests/sessions.py"
+   ]
+  },
+  {
+   "split": "tuning",
+   "repo": "requests",
+   "url": "https://github.com/psf/requests",
+   "parent": "0b401c76b6e80a4eecf3c690085b2553f6e261ca",
+   "fix_commit": "6404f345e5",
+   "prompt": "Fix `prepare_body` stream detection for `__getattr__`-based file wrappers",
+   "expected": [
+    "src/requests/models.py"
+   ]
+  },
+  {
+   "split": "tuning",
+   "repo": "requests",
+   "url": "https://github.com/psf/requests",
+   "parent": "bc7dd0fc4d56e808bcdd85ac2d797b3107c89259",
+   "fix_commit": "f0198e6dfc",
+   "prompt": "Fix malformed value parsing for Content-Type",
+   "expected": [
+    "src/requests/utils.py"
+   ]
+  },
+  {
+   "split": "tuning",
+   "repo": "requests",
+   "url": "https://github.com/psf/requests",
+   "parent": "4443b1a847b190010c2972a658924b98b5db6360",
+   "fix_commit": "bc7dd0fc4d",
+   "prompt": "Fix cosmetic header validity parsing regex",
+   "expected": [
+    "src/requests/_internal_utils.py"
+   ]
+  },
+  {
+   "split": "tuning",
+   "repo": "requests",
+   "url": "https://github.com/psf/requests",
+   "parent": "1b40fdd004bfc8ba5301bcf8a6908264e9b6b877",
+   "fix_commit": "47914226c2",
+   "prompt": "Fix empty netrc entry usage",
+   "expected": [
+    "src/requests/utils.py"
+   ]
+  },
+  {
+   "split": "tuning",
+   "repo": "requests",
+   "url": "https://github.com/psf/requests",
+   "parent": "e57b5bf05c4e39281b5547b1bd05a5074dc96df3",
+   "fix_commit": "3f07f990ac",
+   "prompt": "Fix typo in documentation for verify",
+   "expected": [
+    "src/requests/adapters.py"
+   ]
+  },
+  {
+   "split": "tuning",
+   "repo": "requests",
+   "url": "https://github.com/psf/requests",
+   "parent": "eeafb6ab3a54ab01cbf864d452ea30f5fdb67ce8",
+   "fix_commit": "1604e20fc8",
+   "prompt": "Fix the proxy_bypass_registry function all returning true in some cases.",
+   "expected": [
+    "src/requests/utils.py"
+   ]
+  },
+  {
+   "split": "tuning",
+   "repo": "requests",
+   "url": "https://github.com/psf/requests",
+   "parent": "96b22fa18c00831656ee4b286bf1c9062459b00a",
+   "fix_commit": "3ff3ff21dd",
+   "prompt": "Fix - JSONDecodeError are not deserializable",
+   "expected": [
+    "src/requests/exceptions.py"
+   ]
+  },
+  {
+   "split": "tuning",
+   "repo": "requests",
+   "url": "https://github.com/psf/requests",
+   "parent": "c6de5a14e55588d2d3ff5726eaf92824ab1be4dc",
+   "fix_commit": "15849947ec",
+   "prompt": "fix docstring typo: a -> as",
+   "expected": [
+    "src/requests/utils.py"
+   ]
+  },
+  {
+   "split": "tuning",
+   "repo": "httpx",
+   "url": "https://github.com/encode/httpx",
+   "parent": "df5345140e09ac6c2de0d9589bcd6f3e31c6aa3f",
+   "fix_commit": "6d852d319a",
+   "prompt": "Fix client.send() timeout new Request instance",
+   "expected": [
+    "httpx/_client.py"
+   ]
+  },
+  {
+   "split": "tuning",
+   "repo": "httpx",
+   "url": "https://github.com/encode/httpx",
+   "parent": "ca51b4532a4495c38c8abf1a393dbd80099deae3",
+   "fix_commit": "99cba6ac64",
+   "prompt": "Fix RFC 2069 mode digest authentication",
+   "expected": [
+    "httpx/_auth.py"
+   ]
+  },
+  {
+   "split": "tuning",
+   "repo": "httpx",
+   "url": "https://github.com/encode/httpx",
+   "parent": "90538a3b4610ba49ce16c997bcfdb9101f9503be",
+   "fix_commit": "1e11096473",
+   "prompt": "Fixed `iter_text` adding an empty string",
+   "expected": [
+    "httpx/_decoders.py",
+    "httpx/_models.py"
+   ]
+  },
+  {
+   "split": "tuning",
+   "repo": "httpx",
+   "url": "https://github.com/encode/httpx",
+   "parent": "f9abbbbb4898cac96420e5c5b9d34036a94d46bf",
+   "fix_commit": "a682f6f1c7",
+   "prompt": "Fix exception suppression in asgi transport",
+   "expected": [
+    "httpx/_transports/asgi.py"
+   ]
+  },
+  {
+   "split": "tuning",
+   "repo": "httpx",
+   "url": "https://github.com/encode/httpx",
+   "parent": "df5dbc05580a4c3225e70153729e2a306d67a472",
+   "fix_commit": "ee432c0d30",
+   "prompt": "Fix for gen-delims escaping behaviour in path/query/fragment",
+   "expected": [
+    "httpx/_urlparse.py"
+   ]
+  },
+  {
+   "split": "tuning",
+   "repo": "httpx",
+   "url": "https://github.com/encode/httpx",
+   "parent": "472597fb6b63fc112f2e6ab52bab871a10b08929",
+   "fix_commit": "32e25497a3",
+   "prompt": "Fix ruff error and script",
+   "expected": [
+    "httpx/_utils.py"
+   ]
+  },
+  {
+   "split": "tuning",
+   "repo": "httpx",
+   "url": "https://github.com/encode/httpx",
+   "parent": "15d09a3bbc20372cd87e48f17f7c9381c8220a0f",
+   "fix_commit": "9ae170a936",
+   "prompt": "Fix optional percent encoding behaviour.",
+   "expected": [
+    "httpx/_urlparse.py"
+   ]
+  },
+  {
+   "split": "tuning",
+   "repo": "httpx",
+   "url": "https://github.com/encode/httpx",
+   "parent": "7d7c4f15b8784e4a550d974139acfa64193b32c2",
+   "fix_commit": "15d09a3bbc",
+   "prompt": "fix: NO_PROXY should support IPv4, IPv6 and localhost",
+   "expected": [
+    "httpx/_utils.py"
+   ]
+  },
+  {
+   "split": "tuning",
+   "repo": "httpx",
+   "url": "https://github.com/encode/httpx",
+   "parent": "4b5a92e88e03443c2619f0905d756b159f9f0222",
+   "fix_commit": "c1cc6b2462",
+   "prompt": "Fixes: None is the default value of file for httpx.NetRCAuth",
+   "expected": [
+    "httpx/_auth.py"
+   ]
+  },
+  {
+   "split": "tuning",
+   "repo": "httpx",
+   "url": "https://github.com/encode/httpx",
+   "parent": "18e0ae45caf3b484a8b367cafc0d52e760523ef7",
+   "fix_commit": "f0fd91925b",
+   "prompt": "fix type annotation for MockTransport",
+   "expected": [
+    "httpx/_transports/mock.py"
+   ]
+  },
+  {
+   "split": "tuning",
+   "repo": "rich",
+   "url": "https://github.com/Textualize/rich",
+   "parent": "19c67b9a3479841e9133bea94607c89ee931d3fc",
+   "fix_commit": "7ef2d05ca8",
+   "prompt": "fix inline code in table cells",
+   "expected": [
+    "rich/markdown.py"
+   ]
+  },
+  {
+   "split": "tuning",
+   "repo": "rich",
+   "url": "https://github.com/Textualize/rich",
+   "parent": "27701029082052c6541031b6f139097230253900",
+   "fix_commit": "60b064a70a",
+   "prompt": "fix for infinite loop in split_graphemes",
+   "expected": [
+    "rich/cells.py"
+   ]
+  },
+  {
+   "split": "tuning",
+   "repo": "rich",
+   "url": "https://github.com/Textualize/rich",
+   "parent": "1d402e0c59f8765e420a5a4440eb2fca7465d1ae",
+   "fix_commit": "13f87a4007",
+   "prompt": "Fix ZWJ and edge cases",
+   "expected": [
+    "rich/cells.py"
+   ]
+  },
+  {
+   "split": "tuning",
+   "repo": "rich",
+   "url": "https://github.com/Textualize/rich",
+   "parent": "c595fa95068dd2c5095d25446b2f0571bc0b3995",
+   "fix_commit": "31ce129a91",
+   "prompt": "Fix typing for save_html, save_text, save_svg to accept PathLike",
+   "expected": [
+    "rich/console.py"
+   ]
+  },
+  {
+   "split": "tuning",
+   "repo": "rich",
+   "url": "https://github.com/Textualize/rich",
+   "parent": "05ff970926cbd0b5d0acb6fc18cdbd1fc971e582",
+   "fix_commit": "39ee57dfe7",
+   "prompt": "fix background style with soft wrap",
+   "expected": [
+    "rich/console.py"
+   ]
+  },
+  {
+   "split": "tuning",
+   "repo": "rich",
+   "url": "https://github.com/Textualize/rich",
+   "parent": "4d6d631a3d2deddf8405522d4b8c976a6d35726c",
+   "fix_commit": "95fe8ff592",
+   "prompt": "Fix raw markup printed on prompt errors sometimes",
+   "expected": [
+    "rich/prompt.py"
+   ]
+  },
+  {
+   "split": "tuning",
+   "repo": "rich",
+   "url": "https://github.com/Textualize/rich",
+   "parent": "65bb66dfdcdb898330d6e0d19729e63adbc5b0da",
+   "fix_commit": "6c48a5c2e3",
+   "prompt": "Fix small typo in comments",
+   "expected": [
+    "rich/_inspect.py"
+   ]
+  },
+  {
+   "split": "tuning",
+   "repo": "rich",
+   "url": "https://github.com/Textualize/rich",
+   "parent": "9ec419154102acce7363e3958bec6c261864d7fb",
+   "fix_commit": "f2ee29531b",
+   "prompt": "fix infinite loop in append",
+   "expected": [
+    "rich/text.py"
+   ]
+  },
+  {
+   "split": "tuning",
+   "repo": "rich",
+   "url": "https://github.com/Textualize/rich",
+   "parent": "b6f2f7aa5b27f612f391cd28212aff51ad0d42d1",
+   "fix_commit": "6055e2d8ef",
+   "prompt": "fix for missing field in dataclass",
+   "expected": [
+    "rich/pretty.py"
+   ]
+  },
+  {
+   "split": "tuning",
+   "repo": "rich",
+   "url": "https://github.com/Textualize/rich",
+   "parent": "e1e6d745f670ff3df6b8f47377c0a4006cb74066",
+   "fix_commit": "f591471cf0",
+   "prompt": "Fix [BUG] @ breaks highlighting in hyperlink",
+   "expected": [
+    "rich/highlighter.py"
+   ]
+  },
+  {
+   "split": "heldout",
+   "repo": "jinja",
+   "url": "https://github.com/pallets/jinja",
+   "parent": "fbc3a696c729d177340cc089531de7e2e5b6f065",
+   "fix_commit": "66587ce989",
+   "prompt": "Fix bug where set would sometimes fail within if",
+   "expected": [
+    "src/jinja2/idtracking.py"
+   ]
+  },
+  {
+   "split": "heldout",
+   "repo": "jinja",
+   "url": "https://github.com/pallets/jinja",
+   "parent": "48b0687e05a5466a91cd5812d604fa37ad0943b4",
+   "fix_commit": "e45bc745a7",
+   "prompt": "Bugfix: wrong default argument for `Environment.overlay(enable_async)` parameter",
+   "expected": [
+    "src/jinja2/environment.py"
+   ]
+  },
+  {
+   "split": "heldout",
+   "repo": "jinja",
+   "url": "https://github.com/pallets/jinja",
+   "parent": "48b0687e05a5466a91cd5812d604fa37ad0943b4",
+   "fix_commit": "56a724644b",
+   "prompt": "fix f-string syntax error in code generation",
+   "expected": [
+    "src/jinja2/compiler.py"
+   ]
+  },
+  {
+   "split": "heldout",
+   "repo": "jinja",
+   "url": "https://github.com/pallets/jinja",
+   "parent": "ba8847a466d0f3ad622502f86e819737a4b9fdc7",
+   "fix_commit": "7232b82462",
+   "prompt": "Fix pickle/copy support for the `missing` singleton",
+   "expected": [
+    "src/jinja2/utils.py"
+   ]
+  },
+  {
+   "split": "heldout",
+   "repo": "jinja",
+   "url": "https://github.com/pallets/jinja",
+   "parent": "37f5b058ee4aaa01994ae4d378fc015bde484933",
+   "fix_commit": "051df10c7b",
+   "prompt": "fix check for empty required block",
+   "expected": [
+    "src/jinja2/parser.py"
+   ]
+  },
+  {
+   "split": "heldout",
+   "repo": "jinja",
+   "url": "https://github.com/pallets/jinja",
+   "parent": "466a200ea40642b674db77588d13889abbad55f5",
+   "fix_commit": "746bb95780",
+   "prompt": "Fix race conditions in FileSystemBytecodeCache",
+   "expected": [
+    "src/jinja2/bccache.py"
+   ]
+  },
+  {
+   "split": "heldout",
+   "repo": "jinja",
+   "url": "https://github.com/pallets/jinja",
+   "parent": "2a48dd898d72f1a119ee923996e70aa43da04ea4",
+   "fix_commit": "e04df6ed8c",
+   "prompt": "Fix little typo in docstring",
+   "expected": [
+    "src/jinja2/filters.py"
+   ]
+  },
+  {
+   "split": "heldout",
+   "repo": "jinja",
+   "url": "https://github.com/pallets/jinja",
+   "parent": "189132094135d4c84414404c3b388500d35dc49e",
+   "fix_commit": "d5f49f5cc1",
+   "prompt": "Fixes: Revert Undefined.__contains__ to 2.x behaviour",
+   "expected": [
+    "src/jinja2/runtime.py"
+   ]
+  },
+  {
+   "split": "heldout",
+   "repo": "jinja",
+   "url": "https://github.com/pallets/jinja",
+   "parent": "f71f5ebab2e76c5ee6f5f705a2703f3891e762bc",
+   "fix_commit": "49d5f9788c",
+   "prompt": "fix bug with cached templates not using new globals",
+   "expected": [
+    "src/jinja2/environment.py"
+   ]
+  },
+  {
+   "split": "heldout",
+   "repo": "jinja",
+   "url": "https://github.com/pallets/jinja",
+   "parent": "4a70cd480f46da7004cc58b14be3b9966652954a",
+   "fix_commit": "dbbd082bce",
+   "prompt": "Fix unintended lstrip_blocks behavior. Fixes",
+   "expected": [
+    "src/jinja2/lexer.py"
+   ]
+  },
+  {
+   "split": "heldout",
+   "repo": "werkzeug",
+   "url": "https://github.com/pallets/werkzeug",
+   "parent": "5b70befce7ac6d3a010dc270201a8630a23e1ada",
+   "fix_commit": "76d289ca30",
+   "prompt": "fix types and docs for `run_wsgi_app`",
+   "expected": [
+    "src/werkzeug/test.py",
+    "src/werkzeug/wrappers/response.py"
+   ]
+  },
+  {
+   "split": "heldout",
+   "repo": "werkzeug",
+   "url": "https://github.com/pallets/werkzeug",
+   "parent": "1b00618e787f40dfb21eba29caf8f8be7c8e1d93",
+   "fix_commit": "884437aef9",
+   "prompt": "fix boolean logic for external url",
+   "expected": [
+    "src/werkzeug/routing/map.py"
+   ]
+  },
+  {
+   "split": "heldout",
+   "repo": "werkzeug",
+   "url": "https://github.com/pallets/werkzeug",
+   "parent": "795f4eaf6ef1fdc2fd1d7114c61ad384ede4322c",
+   "fix_commit": "051fd66352",
+   "prompt": "fix trailing whitespace in WWW-Authenticate bearer",
+   "expected": [
+    "src/werkzeug/datastructures/auth.py"
+   ]
+  },
+  {
+   "split": "heldout",
+   "repo": "werkzeug",
+   "url": "https://github.com/pallets/werkzeug",
+   "parent": "bb45f5d049078d9ee97de3a2d7f7a28b74ece7cf",
+   "fix_commit": "9aabb57c53",
+   "prompt": "Fix typos discovered by codespell",
+   "expected": [
+    "src/werkzeug/routing/map.py"
+   ]
+  },
+  {
+   "split": "heldout",
+   "repo": "werkzeug",
+   "url": "https://github.com/pallets/werkzeug",
+   "parent": "bcc9302b6199c087defa35e5fd0d98fb8e7690d8",
+   "fix_commit": "7326de64ea",
+   "prompt": "fix logging addresses with ipv6 scope",
+   "expected": [
+    "src/werkzeug/serving.py"
+   ]
+  },
+  {
+   "split": "heldout",
+   "repo": "werkzeug",
+   "url": "https://github.com/pallets/werkzeug",
+   "parent": "f516c4005c7c4510b61ae07969450771b929809d",
+   "fix_commit": "0b472374af",
+   "prompt": "Fix issue with repeated-slash requests redirecting",
+   "expected": [
+    "src/werkzeug/routing/map.py",
+    "src/werkzeug/routing/matcher.py"
+   ]
+  },
+  {
+   "split": "heldout",
+   "repo": "werkzeug",
+   "url": "https://github.com/pallets/werkzeug",
+   "parent": "4e5bdca7f8227d10cae828f8064fb98190ace4aa",
+   "fix_commit": "7ab3823fb6",
+   "prompt": "Fix: Use `issubclass` instead of `isinstance`",
+   "expected": [
+    "src/werkzeug/test.py"
+   ]
+  },
+  {
+   "split": "heldout",
+   "repo": "werkzeug",
+   "url": "https://github.com/pallets/werkzeug",
+   "parent": "26f3e95168c5019d3dbf656c9042c19d621cb54f",
+   "fix_commit": "f2300208d5",
+   "prompt": "Fix: slow multipart parsing for huge files with few CR/LF characters",
+   "expected": [
+    "src/werkzeug/sansio/multipart.py"
+   ]
+  },
+  {
+   "split": "heldout",
+   "repo": "werkzeug",
+   "url": "https://github.com/pallets/werkzeug",
+   "parent": "726eaa28593d859548da3477859c914732f012ef",
+   "fix_commit": "b1916c0c08",
+   "prompt": "Fix: slow multipart parsing for huge files with few CR/LF characters",
+   "expected": [
+    "src/werkzeug/sansio/multipart.py"
+   ]
+  },
+  {
+   "split": "heldout",
+   "repo": "werkzeug",
+   "url": "https://github.com/pallets/werkzeug",
+   "parent": "3712c7b24511e2a5d70a3572ccbe2af9e2c969c1",
+   "fix_commit": "a3a313a3a6",
+   "prompt": "Fix empty stream file uploads when testing",
+   "expected": [
+    "src/werkzeug/test.py"
+   ]
+  },
+  {
+   "split": "heldout",
+   "repo": "starlette",
+   "url": "https://github.com/encode/starlette",
+   "parent": "e7a0b007b601f5e4ff98424333fd2fb794a3f1e6",
+   "fix_commit": "8a55ce12c0",
+   "prompt": "Fix grammar in Starlette application docstring",
+   "expected": [
+    "starlette/applications.py"
+   ]
+  },
+  {
+   "split": "heldout",
+   "repo": "starlette",
+   "url": "https://github.com/encode/starlette",
+   "parent": "4a18cd4a0869158f830e9bf519979d6f6f60f36a",
+   "fix_commit": "1a2f972939",
+   "prompt": "Fix IndexError in URL.replace() on a URL with no authority",
+   "expected": [
+    "starlette/datastructures.py"
+   ]
+  },
+  {
+   "split": "heldout",
+   "repo": "starlette",
+   "url": "https://github.com/encode/starlette",
+   "parent": "7c0d1e6d1a499e6eeb68d447321838be3927e83b",
+   "fix_commit": "950f528bf5",
+   "prompt": "fix create_memory_object_stream not subscriptable at runtime in old anyio versions",
+   "expected": [
+    "starlette/middleware/base.py",
+    "starlette/testclient.py"
+   ]
+  },
+  {
+   "split": "heldout",
+   "repo": "starlette",
+   "url": "https://github.com/encode/starlette",
+   "parent": "e16bacbc4fd061b336b2ca0b9286c06249abbd2f",
+   "fix_commit": "5a10fba299",
+   "prompt": "Fix unclosed 'MemoryObjectReceiveStream' upon exception in 'BaseHTTPMiddleware' children",
+   "expected": [
+    "starlette/middleware/base.py",
+    "starlette/testclient.py"
+   ]
+  },
+  {
+   "split": "heldout",
+   "repo": "starlette",
+   "url": "https://github.com/encode/starlette",
+   "parent": "b68a142a356ede730083347f254e1eae8b5c803e",
+   "fix_commit": "eee4cdcb9a",
+   "prompt": "Fix: Resolve the issue where the directory itself being a symlink does not work.",
+   "expected": [
+    "starlette/staticfiles.py"
+   ]
+  },
+  {
+   "split": "heldout",
+   "repo": "starlette",
+   "url": "https://github.com/encode/starlette",
+   "parent": "c2e3a39b09a613553ee03586589ed9cd0fbf07f3",
+   "fix_commit": "427a8dcf35",
+   "prompt": "Fix issue with middleware args passing",
+   "expected": [
+    "starlette/applications.py",
+    "starlette/middleware/__init__.py",
+    "starlette/routing.py"
+   ]
+  },
+  {
+   "split": "heldout",
+   "repo": "starlette",
+   "url": "https://github.com/encode/starlette",
+   "parent": "921f13722fdcaf6f48d6adc16ab2cb549f3d750b",
+   "fix_commit": "07427f8647",
+   "prompt": "Fix `routing.get_name()` not to assume all routines have `__name__`",
+   "expected": [
+    "starlette/routing.py"
+   ]
+  },
+  {
+   "split": "heldout",
+   "repo": "starlette",
+   "url": "https://github.com/encode/starlette",
+   "parent": "f305f003c27b768ae1f5cf417b158791b10b10dc",
+   "fix_commit": "9f16bf5c25",
+   "prompt": "Fix documentation on client address type",
+   "expected": [
+    "starlette/requests.py"
+   ]
+  },
+  {
+   "split": "heldout",
+   "repo": "starlette",
+   "url": "https://github.com/encode/starlette",
+   "parent": "a8b8856ce393a82ab4a714131085dbc4d658e34d",
+   "fix_commit": "7349c60a81",
+   "prompt": "Fixed import error when exceptiongroup isn't available",
+   "expected": [
+    "starlette/_utils.py",
+    "starlette/middleware/base.py"
+   ]
+  },
+  {
+   "split": "heldout",
+   "repo": "starlette",
+   "url": "https://github.com/encode/starlette",
+   "parent": "8d7a1cacfb3e1a30cbb5d8e207aa1917bad9a3e2",
+   "fix_commit": "2168e47052",
+   "prompt": "Fix empty str(exception) when initialized with kwargs",
+   "expected": [
+    "starlette/exceptions.py"
+   ]
+  },
+  {
+   "split": "heldout",
+   "repo": "attrs",
+   "url": "https://github.com/python-attrs/attrs",
+   "parent": "6851ab593cd25f3c14393e9355d57d22bec2a074",
+   "fix_commit": "97f8d17565",
+   "prompt": "Fix ClassVar forward reference detection",
+   "expected": [
+    "src/attr/_make.py"
+   ]
+  },
+  {
+   "split": "heldout",
+   "repo": "attrs",
+   "url": "https://github.com/python-attrs/attrs",
+   "parent": "ab7f8b2f4c0f747d5b1575247ce35e5adaad182e",
+   "fix_commit": "af9c510912",
+   "prompt": "Fix validators.disabled() to save/restore state on nesting",
+   "expected": [
+    "src/attr/validators.py"
+   ]
+  },
+  {
+   "split": "heldout",
+   "repo": "attrs",
+   "url": "https://github.com/python-attrs/attrs",
+   "parent": "eccd966d80aff5196efc959316961cfa780439f9",
+   "fix_commit": "ce89f5d11f",
+   "prompt": "Fix message passing in frozen errors",
+   "expected": [
+    "src/attr/exceptions.py"
+   ]
+  },
+  {
+   "split": "heldout",
+   "repo": "attrs",
+   "url": "https://github.com/python-attrs/attrs",
+   "parent": "e92fe52dfe1eb07167e6473724c5a8ada978add0",
+   "fix_commit": "eccd966d80",
+   "prompt": "Fix `optional` validator to accept tuples of len > 1",
+   "expected": [
+    "typing-examples/baseline.py"
+   ]
+  },
+  {
+   "split": "heldout",
+   "repo": "attrs",
+   "url": "https://github.com/python-attrs/attrs",
+   "parent": "cbaef3f8f5ec3d6049b42c8c27f542c1571bb4c8",
+   "fix_commit": "000c563473",
+   "prompt": "Fix slotted reference cycles on 3.14",
+   "expected": [
+    "src/attr/_make.py"
+   ]
+  },
+  {
+   "split": "heldout",
+   "repo": "attrs",
+   "url": "https://github.com/python-attrs/attrs",
+   "parent": "689a0e64012d1e576ebd99e786a254bc537582c6",
+   "fix_commit": "09161fc918",
+   "prompt": "Fix crash when __pre_init__, kw_only, and defaults come together",
+   "expected": [
+    "src/attr/_make.py"
+   ]
+  },
+  {
+   "split": "heldout",
+   "repo": "attrs",
+   "url": "https://github.com/python-attrs/attrs",
+   "parent": "b9084fab02c009a593b604562a69f36a5915c8e5",
+   "fix_commit": "f9ff9135b4",
+   "prompt": "Fix test_ne in test_cmp.py for Python 3.13",
+   "expected": [
+    "src/attr/_compat.py"
+   ]
+  },
+  {
+   "split": "heldout",
+   "repo": "attrs",
+   "url": "https://github.com/python-attrs/attrs",
+   "parent": "0d1be891df91a30ce912227c261000cff47d24a2",
+   "fix_commit": "01413df3db",
+   "prompt": "Fix for a tiny typo in `_MinLengthValidator`",
+   "expected": [
+    "src/attr/validators.py"
+   ]
+  },
+  {
+   "split": "heldout",
+   "repo": "attrs",
+   "url": "https://github.com/python-attrs/attrs",
+   "parent": "06b1bb414121bd21dd0781016a035ed1388aa136",
+   "fix_commit": "46a03dcef6",
+   "prompt": "Fix typo in src/attr/_next_gen.py::define's docstring",
+   "expected": [
+    "src/attr/_next_gen.py"
+   ]
+  },
+  {
+   "split": "heldout",
+   "repo": "attrs",
+   "url": "https://github.com/python-attrs/attrs",
+   "parent": "a37b556f7d762b7a6229b1fbf985965539571cd2",
+   "fix_commit": "0bf0678a22",
+   "prompt": "Fix TypeError for `asdict(<class with namedtuple>, retain_collection_types=True)`",
+   "expected": [
+    "src/attr/_funcs.py"
+   ]
+  },
+  {
+   "split": "heldout",
+   "repo": "marshmallow",
+   "url": "https://github.com/marshmallow-code/marshmallow",
+   "parent": "d08471b17880c62b789971ada638707a11d3f8d4",
+   "fix_commit": "5761beab39",
+   "prompt": "Fix Pluck handling of empty data_key",
+   "expected": [
+    "src/marshmallow/fields.py"
+   ]
+  },
+  {
+   "split": "heldout",
+   "repo": "marshmallow",
+   "url": "https://github.com/marshmallow-code/marshmallow",
+   "parent": "3207be31474530f7c0685dfbd7b4faca5b35fbf5",
+   "fix_commit": "902f99c415",
+   "prompt": "Fix URL validator rejecting a fragment after an empty path",
+   "expected": [
+    "src/marshmallow/validate.py"
+   ]
+  },
+  {
+   "split": "heldout",
+   "repo": "marshmallow",
+   "url": "https://github.com/marshmallow-code/marshmallow",
+   "parent": "4acb783c73130f762aa5b0df6b65ff7685d5ff2c",
+   "fix_commit": "f07eadc87d",
+   "prompt": "Fix validate.Email to accept IDNs",
+   "expected": [
+    "src/marshmallow/validate.py"
+   ]
+  },
+  {
+   "split": "heldout",
+   "repo": "marshmallow",
+   "url": "https://github.com/marshmallow-code/marshmallow",
+   "parent": "c530f85f05a99665c7b803533734069b79a00c84",
+   "fix_commit": "3bc191ab3c",
+   "prompt": "Fix Field.error_messages type to allow dict and list values",
+   "expected": [
+    "src/marshmallow/fields.py",
+    "src/marshmallow/types.py"
+   ]
+  },
+  {
+   "split": "heldout",
+   "repo": "marshmallow",
+   "url": "https://github.com/marshmallow-code/marshmallow",
+   "parent": "252090c7c707166cf4fcfcdc73eb4376b7bbc4b7",
+   "fix_commit": "024b5d09e9",
+   "prompt": "Fix Enum field by-name lookup to only return actual members",
+   "expected": [
+    "src/marshmallow/fields.py"
+   ]
+  },
+  {
+   "split": "heldout",
+   "repo": "marshmallow",
+   "url": "https://github.com/marshmallow-code/marshmallow",
+   "parent": "65374df0c31cdc45acc4435741779298201306a2",
+   "fix_commit": "252090c7c7",
+   "prompt": "Fix nested partial to use attr_name instead of data_key for prefix",
+   "expected": [
+    "src/marshmallow/schema.py"
+   ]
+  },
+  {
+   "split": "heldout",
+   "repo": "marshmallow",
+   "url": "https://github.com/marshmallow-code/marshmallow",
+   "parent": "070dde08bad456e743a0d2e1842c142a799a9568",
+   "fix_commit": "65374df0c3",
+   "prompt": "Fix OneOf.options() emitting phantom entries when labels outnumber choices",
+   "expected": [
+    "src/marshmallow/validate.py"
+   ]
+  },
+  {
+   "split": "heldout",
+   "repo": "marshmallow",
+   "url": "https://github.com/marshmallow-code/marshmallow",
+   "parent": "fea5428567960f15be0c9a3a4b99c0d9bb63848c",
+   "fix_commit": "070dde08ba",
+   "prompt": "Fix Constant field with required=True raising ValueError",
+   "expected": [
+    "src/marshmallow/fields.py"
+   ]
+  },
+  {
+   "split": "heldout",
+   "repo": "marshmallow",
+   "url": "https://github.com/marshmallow-code/marshmallow",
+   "parent": "213ee3a020e24fb26ead3a2285ba0402c90080ce",
+   "fix_commit": "19ca8dce2d",
+   "prompt": "Fix Constant field rejecting None values during load",
+   "expected": [
+    "src/marshmallow/fields.py"
+   ]
+  },
+  {
+   "split": "heldout",
+   "repo": "marshmallow",
+   "url": "https://github.com/marshmallow-code/marshmallow",
+   "parent": "880d87f6acc389aa80c223dae4013f7eed05ab13",
+   "fix_commit": "a45329dfde",
+   "prompt": "Fix case sensitivity in validator",
+   "expected": [
+    "src/marshmallow/validate.py"
+   ]
+  }
+ ]
+}

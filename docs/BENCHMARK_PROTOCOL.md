@@ -22,6 +22,17 @@ Record for each task/repetition/arm: model and effort, commit, provider-reported
 
 Compare paired successful trials with complete measurements; also report all-trial success rates, failures, sample counts and uncertainty. Do not claim savings when quality regresses or actual token measurements are absent. A same-session simulation, offline retrieval test, or source-size calculation cannot establish causal end-to-end model savings.
 
+## External fix-commit retrieval benchmark
+
+The benchmarks above use ContextPilot's own source and author-written tasks. `benchmarks/external_fix_commits.py` checks retrieval on other projects instead: 100 real fix commits from 10 public Python repositories, frozen in `benchmarks/data/external_fix_commits.json`. They were selected mechanically, not hand-picked; the file records the selection rule. Each prompt is the commit subject, the targets are the Python source files the fix changed, and the search runs on the parent commit. The baseline is targeted `git grep`: definitions of named symbols first, then files ranked by how many distinct prompt terms they contain.
+
+```bash
+python benchmarks/external_fix_commits.py --workdir /tmp/ctxp-external --output external.json            # clones on first use
+python benchmarks/external_fix_commits.py --workdir /tmp/ctxp-external --split heldout --output heldout.json
+```
+
+The `tuning` split (click, flask, requests, httpx, rich) was used while developing ranking changes. The `heldout` split (jinja, werkzeug, starlette, attrs, marshmallow) was evaluated once, after the changes were final. Report held-out results separately, and do not tune against them. Like the other retrieval audits, this measures initial file hints only, not agent success or token use. It is not part of CI because it needs network access.
+
 ## Historical diagnostic probes
 
 `benchmarks/audit_probes_legacy.py` preserves the original PR #5 defect-reproduction audit. It deliberately asserts historical bugs (including the removed `_reset` helper), so it is not a regression test for current code and is not collected by `unittest discover -s tests`. The observation probe imports ContextPilot from a temporary detached worktree of the pinned release `cc96c40799b4dea57e3e15a2588895fb783d6e2a`, so it runs from a current checkout without switching commits:
