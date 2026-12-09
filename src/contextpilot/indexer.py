@@ -47,6 +47,7 @@ CREATE TABLE IF NOT EXISTS ownership (
     context_files TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_symbols_file ON symbols(file_path);
+CREATE INDEX IF NOT EXISTS idx_symbols_name ON symbols(name);
 CREATE INDEX IF NOT EXISTS idx_imports_file ON imports(file_path);
 """
 

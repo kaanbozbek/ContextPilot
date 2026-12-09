@@ -261,7 +261,7 @@ MIT
 
 ### Adaptive initial context budget
 
-`ctxp bundle` and `ctxp run` automatically choose an advisory scope using the same bilingual task router: fast (~450 estimated tokens / 3 paths), standard (~900 / 8 paths), or deep (~1,600 / 16 paths). Quoted literals are ranked before loose term matches. The budget preserves the original task and core constraints, adding complete optional entries only while they fit. Long required instructions can exceed the target and are labeled accordingly. These are initial bundle estimates, not limits on provider usage, and the agent must expand scope when actual evidence requires it.
+`ctxp bundle` and `ctxp run` automatically choose an advisory scope using the same bilingual task router: fast (~300 estimated tokens / up to 3 paths), standard (~500 / up to 8 paths), or deep (~900 / up to 16 paths). Explicit paths, complete identifiers and quoted literals outrank loose terms. Fresh SQLite symbol metadata is used as a hint and checked against live source; Git/source fallback handles missing or stale index entries. Exact hits do not fill spare slots with unrelated documentation. The budget preserves the original task and core constraints, adding complete optional entries only while they fit. Long required instructions can exceed the target and are labeled accordingly. These are initial bundle estimates, not limits on provider usage, and the agent must expand scope when actual evidence requires it.
 
 
 ### Opt-in automated test and repair loop
@@ -290,3 +290,20 @@ A workflow is an explicit JSON DAG, for example:
 ### Reproducible offline benchmark
 
 Compare initial bundle generation against a fixed baseline checkout using `python benchmarks/compare_bundles.py --baseline-tree /path/to/baseline --repeats 5 --output benchmark.json`. Both versions query the same repo snapshot and a fixed synthetic fixture; execution order alternates. The report includes estimated bundle tokens, median preparation latency, and minimum recall of predeclared target file hints. The benchmark does not invoke a model, measure agent usage, or prove task correctness. The cross-platform CI runs this comparison once on Linux/Python 3.12.
+
+
+### Quality-gated live A/B benchmark (schema v2)
+
+Use an explicit provider model and an independent, trusted Python acceptance script outside the repository. The script receives the disposable clone's absolute path as its first argument. It must evaluate the requested result (not merely agent exit status); import and run code from that clone, not an installed copy of the original package. Supply one script for all tasks or one per task.
+
+```bash
+ctxp benchmark --agent claude --model YOUR_PINNED_MODEL --task "Fix a specific reproducible issue" --verify-script /absolute/path/acceptance.py --reps 3 --policy-control
+# Review the planned invocation count, then repeat with --yes to spend quota.
+```
+
+Both primary arms start from independent Git clones of the same commit with the same neutral project instructions. The optional policy-only arm adds the short-report/subagent policy without adding a context bundle. The model, CLI version, source SHA, verifier hash and every attempt are recorded. Failed runs and unknown usage remain visible. The savings headline is deliberately withheld unless **all planned primary pairs** pass their independent acceptance tests and have complete, positive usage. Earlier schema records are retained on disk but excluded from the headline. This is not an OS sandbox, and global agent settings, provider cache behavior and model aliases can still affect results. Use trusted repositories and verifiers; no automatic production commits or pushes.
+
+The token budget remains a **between-call guard**, not a live provider cap.
+
+
+For the post-audit retrieval comparison, use `python benchmarks/retrieval_audit.py --baseline-tree /path/to/cc96c40 --reps 3 --output retrieval-audit.json`. CI compares both versions on the same immutable source tree, plus a 4,251-file Git fixture with cold and indexed retrieval. Results report expected path coverage, hint count, estimated bundle size and median preparation time; none is a measurement of agent task success or provider tokens. The additional cases are not a blinded external benchmark.
