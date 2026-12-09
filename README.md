@@ -305,3 +305,5 @@ Both primary arms start from independent Git clones of the same commit with the 
 
 The token budget remains a **between-call guard**, not a live provider cap.
 
+
+For the post-audit retrieval comparison, use `python benchmarks/retrieval_audit.py --baseline-tree /path/to/cc96c40 --reps 3 --output retrieval-audit.json`. CI compares both versions on the same immutable source tree, plus a 4,251-file Git fixture with cold and indexed retrieval. Results report expected path coverage, hint count, estimated bundle size and median preparation time; none is a measurement of agent task success or provider tokens. The additional cases are not a blinded external benchmark.
